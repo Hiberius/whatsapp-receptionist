@@ -24,7 +24,7 @@ const JOBS = [
   },
   {
     title: 'Listens to voice notes',
-    text: 'They are transcribed and answered in writing. If the recording is unclear, a person is asked to call back.',
+    text: 'They are transcribed and answered in writing. If the recording is unclear, it calls a person in instead of guessing.',
   },
   {
     title: 'Sends the reminder',

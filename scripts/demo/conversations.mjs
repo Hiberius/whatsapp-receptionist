@@ -176,7 +176,7 @@ async function moveClock(supabase, tenantId, { phone, wroteAt }, messageIds) {
     const change =
       direction === 'inbound'
         ? { created_at: asked }
-        : { created_at: new Date(asked.getTime() + 4_000), status: 'sent' };
+        : { created_at: new Date(asked.getTime() + 4_000) };
 
     await must('move message', supabase.from('messages').update(change).eq('id', id));
   }
@@ -227,9 +227,18 @@ export async function playConversations(supabase, tenantId, app, now = new Date(
     await moveClock(supabase, tenantId, customer, messageIds);
   }
 
-  // The numbers are made up. Emptying the queue makes sure nobody gets a message.
+  // The numbers are reserved for fiction, so nothing can arrive: the queue is
+  // emptied and the replies are shown as sent.
   await must(
     'empty the queue',
     supabase.from('whatsapp_outbox_jobs').delete().eq('tenant_id', tenantId),
+  );
+  await must(
+    'show replies as sent',
+    supabase
+      .from('messages')
+      .update({ status: 'sent' })
+      .eq('tenant_id', tenantId)
+      .eq('direction', 'outbound'),
   );
 }

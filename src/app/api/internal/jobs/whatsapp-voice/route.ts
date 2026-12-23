@@ -5,6 +5,7 @@ import { jsonHandler } from '@/lib/api/json';
 import { AppError } from '@/lib/errors/app-error';
 import { assertInternalJobAuth } from '@/lib/security/internal-job-auth';
 import { createWhatsAppVoicePipelineWorker } from '@/server/whatsapp/voice-pipeline';
+import { sendRepliesSoon } from '@/server/whatsapp/work-soon';
 
 export const runtime = 'nodejs';
 
@@ -19,10 +20,16 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     const body = ProcessVoiceJobsBodySchema.parse(await readOptionalJson(request));
     const worker = createWhatsAppVoicePipelineWorker();
 
-    return worker.processReadyJobs({
+    const result = await worker.processReadyJobs({
       ...(body.limit !== undefined ? { limit: body.limit } : {}),
       lockId: context.requestId,
     });
+
+    if (result.completedJobs > 0) {
+      sendRepliesSoon();
+    }
+
+    return result;
   }, request);
 }
 

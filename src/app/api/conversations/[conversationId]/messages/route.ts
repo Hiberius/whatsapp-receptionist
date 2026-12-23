@@ -8,6 +8,7 @@ import { readJsonBody } from '@/lib/api/body';
 import { jsonHandler } from '@/lib/api/json';
 import { requireSession } from '@/lib/auth/session';
 import { createOperatorMessagesService } from '@/server/conversations/operator-messages';
+import { sendRepliesSoon } from '@/server/whatsapp/work-soon';
 
 const SendOperatorMessageBodySchema = z
   .object({
@@ -28,12 +29,15 @@ export async function POST(request: NextRequest, context: RouteContext): Promise
     const payload = SendOperatorMessageBodySchema.parse(await readJsonBody(request));
     const service = createOperatorMessagesService();
 
-    return service.sendMessage({
+    const message = await service.sendMessage({
       session,
       conversationId,
       content: payload.content,
       ipAddress: apiContext.ipAddress,
       userAgent: request.headers.get('user-agent'),
     });
+    sendRepliesSoon();
+
+    return message;
   }, request);
 }
