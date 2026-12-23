@@ -8,8 +8,8 @@ import { applyRateLimit } from '@/lib/rate-limit/apply';
 import { createAiPromptSettingsService } from '@/server/ai/prompt-settings';
 
 /**
- * Un solo verbo per due scritture: la UI usa `useApiForm`, che parla solo POST
- * JSON. Il discriminante tiene i due payload separati in validazione.
+ * One verb for two writes: the page uses `useApiForm`, which only sends JSON
+ * with POST. The discriminator keeps the two payloads apart in validation.
  */
 const AiPromptBodySchema = z.discriminatedUnion('action', [
   z

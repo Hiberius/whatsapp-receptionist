@@ -35,10 +35,8 @@ function recordingSender(): EmailSender & { sent: EmailMessage[] } {
 }
 
 /**
- * `alertEmail: null` significa "nessun destinatario configurato".
- * Non si usa `undefined`: passarlo esplicitamente attiverebbe il valore di
- * default del parametro, e il test verificherebbe il contrario di ciò che
- * dichiara.
+ * `alertEmail: null` means nobody is set to receive the alarm. It is not
+ * `undefined`, which would bring back the default address and test the opposite.
  */
 function makeService(
   repository: WatchdogRepository,
@@ -52,7 +50,7 @@ function makeService(
 }
 
 describe('HealthWatchdogService', () => {
-  it('riporta stato ok e non avvisa quando la coda è vuota', async () => {
+  it('is fine, and quiet, when the queue is empty', async () => {
     const sender = recordingSender();
     const report = await makeService(repositoryReturning({}), sender).check();
 
@@ -61,9 +59,9 @@ describe('HealthWatchdogService', () => {
     expect(sender.sent).toEqual([]);
   });
 
-  it('è critico quando esistono job pronti e fermi da troppo tempo', async () => {
-    // È esattamente il guasto già accaduto: i cron non partivano, quindi
-    // c'erano messaggi pronti che nessun worker prendeva in carico.
+  it('is critical when messages are ready but nobody picks them up', async () => {
+    // This one happened: the scheduler was not running, so messages were ready
+    // and no worker took them.
     const sender = recordingSender();
     const report = await makeService(
       repositoryReturning({
@@ -78,10 +76,10 @@ describe('HealthWatchdogService', () => {
     expect(report.oldestPendingMinutes).toBe(120);
     expect(report.notified).toBe(true);
     expect(sender.sent).toHaveLength(1);
-    expect(sender.sent[0]?.subject).toContain('non stanno uscendo');
+    expect(sender.sent[0]?.subject).toContain('are not going out');
   });
 
-  it('segnala la coda in accumulo anche senza job fermi', async () => {
+  it('warns about a growing queue even if nothing in it is old', async () => {
     const sender = recordingSender();
     const report = await makeService(repositoryReturning({ pendingJobs: 500 }), sender).check();
 
@@ -90,16 +88,16 @@ describe('HealthWatchdogService', () => {
     expect(sender.sent).toHaveLength(1);
   });
 
-  it('segnala i messaggi che non verranno più ritentati', async () => {
+  it('warns about messages that will not be tried again', async () => {
     const sender = recordingSender();
     const report = await makeService(repositoryReturning({ deadLetterJobs: 3 }), sender).check();
 
     expect(report.status).toBe('warning');
     expect(report.deadLetterJobs).toBe(3);
-    expect(report.reasons.join(' ')).toContain('esaurito i tentativi');
+    expect(report.reasons.join(' ')).toContain('ran out of attempts');
   });
 
-  it('la condizione critica prevale su quella di avviso', async () => {
+  it('stays critical when there are warnings too', async () => {
     const sender = recordingSender();
     const report = await makeService(
       repositoryReturning({ pendingJobs: 500, staleJobs: 1, deadLetterJobs: 9 }),
@@ -110,7 +108,7 @@ describe('HealthWatchdogService', () => {
     expect(report.reasons.length).toBeGreaterThanOrEqual(3);
   });
 
-  it('osserva senza avvisare quando non è configurato un destinatario', async () => {
+  it('reports without emailing when there is no address', async () => {
     const sender = recordingSender();
     const report = await makeService(repositoryReturning({ staleJobs: 4 }), sender, null).check();
 
@@ -119,9 +117,8 @@ describe('HealthWatchdogService', () => {
     expect(sender.sent).toEqual([]);
   });
 
-  it('non fallisce il controllo se la notifica non parte', async () => {
-    // Un watchdog che va in errore mentre segnala un guasto lascia il sistema
-    // senza sorveglianza proprio quando serve.
+  it('still reports when the alarm email fails', async () => {
+    // A watchdog that breaks while raising an alarm is gone when it is needed.
     const failingSender: EmailSender = {
       async send() {
         throw new Error('SMTP down');
@@ -134,11 +131,11 @@ describe('HealthWatchdogService', () => {
     expect(report.notified).toBe(false);
   });
 
-  it('usa la soglia di staleness configurata per calcolare il taglio', async () => {
-    let received: Date | null = null;
+  it('counts back from now by the configured minutes', async () => {
+    const received: Date[] = [];
     const repository: WatchdogRepository = {
       async readQueueStats(input) {
-        received = input.staleBefore;
+        received.push(input.staleBefore);
         return { pendingJobs: 0, staleJobs: 0, deadLetterJobs: 0, oldestPendingAt: null };
       },
     };
@@ -148,7 +145,6 @@ describe('HealthWatchdogService', () => {
       staleAfterMinutes: 30,
     }).check();
 
-    expect(received).not.toBeNull();
-    expect((received as unknown as Date).toISOString()).toBe('2026-07-27T11:30:00.000Z');
+    expect(received).toEqual([new Date('2026-07-27T11:30:00.000Z')]);
   });
 });

@@ -1,14 +1,12 @@
-// Test per SupabaseWhatsAppVoiceRepository: claimReadyJobs (RPC),
-// getVoiceReplyContext (.from() chain), createVoiceEvent + transcript update,
-// retry/dead-letter pathways. Mockiamo client admin + builder fluent.
+// The database side of voice notes: taking jobs, reading what a reply needs,
+// saving the transcript, trying again and giving up.
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AppError } from '@/lib/errors/app-error';
 
-// Builder fluent generico: ogni chain method ritorna se stesso.
-// I test impostano l'output finale tramite .single() / .maybeSingle()
-// settando rispettivamente singleResult e maybeSingleResult.
+// Every method of the fake returns the fake. A test sets the last answer with
+// `singleResult` for `.single()` and `maybeSingleResult` for `.maybeSingle()`.
 
 type FromResult = {
   data: unknown;
@@ -29,11 +27,8 @@ interface FluentBuilder {
 const fluentState: {
   fromCalls: string[];
   /**
-   * Ogni `.eq()` intercettato, con colonna e valore.
-   *
-   * Senza questa registrazione il fake accettava qualunque catena di query e
-   * rimuovere un filtro `tenant_id` dal codice di produzione lasciava i test
-   * verdi: l'isolamento fra tenant non era coperto da nulla.
+   * Every `.eq()`, with its column and value. Without this record the fake took
+   * any chain, and removing a `tenant_id` filter from the code left the tests green.
    */
   eqCalls: Array<{ table: string; column: unknown; value: unknown }>;
   singleResult: FromResult;
@@ -54,9 +49,8 @@ function makeBuilder(table: string): FluentBuilder {
     select: () => builder,
     insert: () => builder,
     update: () => {
-      // Dopo .update() la chain si chiude su .eq(...).eq(...) senza .single().
-      // Ritorniamo un thenable che risolve a { error } per il pattern
-      //   const { error } = await this.supabase.from(...).update(...).eq(...);
+      // After `.update()` the chain ends with `.eq(...).eq(...)` and is awaited, so
+      // this resolves to { error }.
       const tail = {
         eq: (column: unknown, value: unknown) => {
           fluentState.eqCalls.push({ table, column, value });
@@ -65,7 +59,7 @@ function makeBuilder(table: string): FluentBuilder {
         then: (resolve: (value: { error: { message: string } | null }) => void) =>
           resolve({ error: fluentState.updateError }),
       };
-      // eslint-disable-next-line no-restricted-syntax -- thenable mock per chain await
+      // eslint-disable-next-line no-restricted-syntax -- the chain is awaited as it is
       return tail as unknown as FluentBuilder;
     },
     upsert: () => builder,
@@ -180,7 +174,7 @@ describe('SupabaseWhatsAppVoiceRepository.claimReadyJobs', () => {
 
 describe('SupabaseWhatsAppVoiceRepository.getVoiceReplyContext', () => {
   it('returns null when message is missing', async () => {
-    // Arrange: prima maybeSingle (messages) ritorna data null
+    // Arrange: the message is not found
     fluentState.maybeSingleResult = { data: null, error: null };
     const repo = new SupabaseWhatsAppVoiceRepository();
 
@@ -236,7 +230,7 @@ describe('SupabaseWhatsAppVoiceRepository.createVoiceEvent', () => {
 
 describe('SupabaseWhatsAppVoiceRepository update operations', () => {
   it('markVoiceEventCompleted resolves on success and throws on db error', async () => {
-    // Arrange — happy
+    // Arrange: it works
     fluentState.updateError = null;
     const repo = new SupabaseWhatsAppVoiceRepository();
     await expect(
@@ -247,7 +241,7 @@ describe('SupabaseWhatsAppVoiceRepository update operations', () => {
       }),
     ).resolves.toBeUndefined();
 
-    // Arrange — failure path
+    // Arrange: it fails
     fluentState.updateError = { message: 'db error' };
     await expect(
       repo.markVoiceEventCompleted({
@@ -304,7 +298,7 @@ describe('SupabaseWhatsAppVoiceRepository scheduleJobRetry / markJobDeadLetter',
 
 describe('currentSttModel helper', () => {
   it('returns a non-empty string from env', () => {
-    // Assert: il default e' definito in env, non e' una stringa vuota
+    // The default comes from the environment and is not empty.
     expect(typeof currentSttModel()).toBe('string');
     expect(currentSttModel().length).toBeGreaterThan(0);
   });

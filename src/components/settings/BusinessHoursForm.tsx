@@ -1,13 +1,18 @@
 'use client';
 
-import { useCallback, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 
 import { FormFeedback } from '@/components/forms/FormFeedback';
-import { type ApiFormState } from '@/components/forms/useApiForm';
+import { IDLE_FORM, type ApiFormState } from '@/components/forms/useApiForm';
 
 import {
-  countHiddenRanges,
+  MAX_RANGES_PER_DAY,
+  addRange,
+  copyFirstOpenDay,
+  removeRange,
   saveBusinessHours,
+  setDayOpen,
+  setRange,
   toDayDrafts,
   validateDayDrafts,
   weekdayLabel,
@@ -18,226 +23,173 @@ import {
 
 interface BusinessHoursFormProps {
   readonly hours: readonly BusinessHourView[];
-  /** Solo owner e admin possono scrivere: l'API rifiuta gli altri con 403. */
   readonly canManage: boolean;
+  readonly assistantName: string;
 }
 
-const IDLE: ApiFormState = { status: 'idle', message: null };
-
-export function BusinessHoursForm({ hours, canManage }: BusinessHoursFormProps) {
+export function BusinessHoursForm({ hours, canManage, assistantName }: BusinessHoursFormProps) {
   const [drafts, setDrafts] = useState<readonly DayDraft[]>(() => toDayDrafts(hours));
   const [issues, setIssues] = useState<readonly DayIssue[]>([]);
-  const [state, setState] = useState<ApiFormState>(IDLE);
+  const [state, setState] = useState<ApiFormState>(IDLE_FORM);
+  const isSaving = state.status === 'submitting';
 
-  const hiddenRanges = countHiddenRanges(hours);
-  const isSubmitting = state.status === 'submitting';
+  function updateDay(next: DayDraft): void {
+    setDrafts((current) => current.map((draft) => (draft.weekday === next.weekday ? next : draft)));
+  }
 
-  const updateDay = useCallback((weekday: number, patch: Partial<DayDraft>): void => {
-    setDrafts((current) =>
-      current.map((draft) => (draft.weekday === weekday ? { ...draft, ...patch } : draft)),
-    );
-  }, []);
+  async function onSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
 
-  const copyFirstOpenDay = useCallback((): void => {
-    setDrafts((current) => {
-      const source = current.find(
-        (draft) => draft.open && draft.opensAt !== '' && draft.closesAt !== '',
-      );
+    const found = validateDayDrafts(drafts);
+    setIssues(found);
 
-      if (source === undefined) {
-        return current;
-      }
+    if (found.length > 0) {
+      setState({ status: 'error', message: 'Not saved yet. Check the days marked below.' });
+      return;
+    }
 
-      return current.map((draft) =>
-        draft.open ? { ...draft, opensAt: source.opensAt, closesAt: source.closesAt } : draft,
-      );
+    setState({ status: 'submitting', message: null });
+    const result = await saveBusinessHours({ drafts });
+
+    if (!result.ok) {
+      setState({ status: 'error', message: result.message });
+      return;
+    }
+
+    setDrafts(toDayDrafts(result.data));
+    setState({
+      status: 'success',
+      message: `Saved. ${assistantName} only offers times inside these hours.`,
     });
-  }, []);
-
-  const onSubmit = useCallback(
-    async (event: FormEvent<HTMLFormElement>): Promise<void> => {
-      event.preventDefault();
-
-      const found = validateDayDrafts(drafts);
-      setIssues(found);
-
-      if (found.length > 0) {
-        setState({
-          status: 'error',
-          message: 'Controlla i giorni segnalati qui sotto: gli orari non sono validi.',
-        });
-        return;
-      }
-
-      setState({ status: 'submitting', message: null });
-      const result = await saveBusinessHours({ drafts });
-
-      if (!result.ok) {
-        setState({ status: 'error', message: result.message });
-        return;
-      }
-
-      // Rileggiamo dalla risposta: il server normalizza e riordina le fasce,
-      // quindi lo stato locale potrebbe non coincidere con quanto salvato.
-      setDrafts(toDayDrafts(result.data));
-      setState({
-        status: 'success',
-        message: 'Orari salvati. Ambrogio propone appuntamenti solo dentro queste fasce.',
-      });
-    },
-    [drafts],
-  );
-
-  const openDays = drafts.filter((draft) => draft.open).length;
+  }
 
   return (
-    <form onSubmit={onSubmit} className="stack stack-6" noValidate>
-      <section className="card stack stack-4">
-        <div className="stack stack-2">
-          <h2 style={{ fontSize: 'var(--text-xl)' }}>Settimana tipo</h2>
-          <p className="muted" style={{ fontSize: 'var(--text-sm)' }}>
-            Questi orari sono l&apos;unica fonte da cui Ambrogio calcola la disponibilità: un giorno
-            marcato chiuso non verrà mai proposto, e nessun appuntamento verrà fissato fuori dalle
-            fasce indicate.
-          </p>
-        </div>
+    <form onSubmit={onSubmit} className="stack" noValidate>
+      <FormFeedback state={state} id="hours-feedback" />
 
-        <FormFeedback state={state} id="business-hours-feedback" />
-
-        {hiddenRanges > 0 ? (
-          <p className="helper" role="note">
-            Attenzione: sono salvate {hiddenRanges}{' '}
-            {hiddenRanges === 1 ? 'fascia oraria aggiuntiva' : 'fasce orarie aggiuntive'} (per
-            esempio una pausa pranzo che spezza la giornata). Questa schermata gestisce una sola
-            fascia per giorno: salvando, le altre verranno rimosse.
-          </p>
-        ) : null}
-
-        {issues.length > 0 ? (
-          <ul className="stack stack-2" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
-            {issues.map((issue) => (
-              <li
-                key={issue.weekday}
-                className="helper"
-                style={{ color: 'var(--color-danger)', fontWeight: 500 }}
-              >
-                {issue.message}
-              </li>
-            ))}
-          </ul>
-        ) : null}
-
-        <div className="stack stack-3">
-          {drafts.map((draft) => (
-            <DayRow
-              key={draft.weekday}
-              draft={draft}
-              disabled={!canManage || isSubmitting}
-              onChange={updateDay}
-            />
-          ))}
-        </div>
-      </section>
+      <div>
+        {drafts.map((draft) => (
+          <DayRow
+            key={draft.weekday}
+            draft={draft}
+            issue={issues.find((issue) => issue.weekday === draft.weekday)?.message ?? null}
+            disabled={!canManage || isSaving}
+            onChange={updateDay}
+          />
+        ))}
+      </div>
 
       {canManage ? (
-        <div className="row" style={{ gap: 'var(--space-3)', flexWrap: 'wrap' }}>
-          <button type="submit" className="btn btn-primary" disabled={isSubmitting}>
-            {isSubmitting ? 'Salvataggio…' : 'Salva orari'}
+        <div className="row">
+          <button type="submit" className="button" disabled={isSaving}>
+            {isSaving ? 'Saving' : 'Save hours'}
           </button>
           <button
             type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={copyFirstOpenDay}
-            disabled={isSubmitting || openDays < 2}
+            className="button button-quiet"
+            onClick={() => setDrafts(copyFirstOpenDay)}
+            disabled={isSaving || drafts.filter((draft) => draft.open).length < 2}
           >
-            Copia il primo giorno aperto sugli altri
+            Copy the first open day to the others
           </button>
         </div>
       ) : (
-        <p className="helper">
-          Solo il titolare dell&apos;account e gli amministratori possono modificare gli orari.
-        </p>
+        <p className="help">Only an owner or an admin can change the hours.</p>
       )}
     </form>
   );
 }
 
-function DayRow({
-  draft,
-  disabled,
-  onChange,
-}: {
-  draft: DayDraft;
-  disabled: boolean;
-  onChange: (weekday: number, patch: Partial<DayDraft>) => void;
-}) {
-  const openId = `day-${draft.weekday}-open`;
-  const opensId = `day-${draft.weekday}-opens`;
-  const closesId = `day-${draft.weekday}-closes`;
+interface DayRowProps {
+  readonly draft: DayDraft;
+  readonly issue: string | null;
+  readonly disabled: boolean;
+  readonly onChange: (next: DayDraft) => void;
+}
+
+function DayRow({ draft, issue, disabled, onChange }: DayRowProps) {
+  const day = weekdayLabel(draft.weekday);
+  const id = `day-${draft.weekday}`;
 
   return (
-    <fieldset
-      className="row"
-      style={{
-        gap: 'var(--space-4)',
-        flexWrap: 'wrap',
-        alignItems: 'flex-end',
-        border: 0,
-        padding: 'var(--space-3) var(--space-4)',
-        margin: 0,
-        borderRadius: 'var(--radius-md)',
-        background: 'var(--color-surface-sunken)',
-      }}
-    >
-      <legend className="sr-only">{weekdayLabel(draft.weekday)}</legend>
-
-      <div className="row" style={{ gap: 'var(--space-3)', minWidth: '11rem' }}>
+    <fieldset className="hours-day">
+      <legend className="sr-only">{day}</legend>
+      <label className="choice" htmlFor={id}>
         <input
-          id={openId}
+          id={id}
           type="checkbox"
           checked={draft.open}
           disabled={disabled}
-          onChange={(event) => onChange(draft.weekday, { open: event.target.checked })}
+          onChange={(event) => onChange(setDayOpen(draft, event.target.checked))}
         />
-        <label htmlFor={openId} className="label" style={{ margin: 0 }}>
-          {weekdayLabel(draft.weekday)}
-        </label>
-      </div>
+        <span className="label">{day}</span>
+      </label>
 
       {draft.open ? (
-        <>
-          <div className="field" style={{ minWidth: '9rem' }}>
-            <label htmlFor={opensId} className="label">
-              Apre
-            </label>
-            <input
-              id={opensId}
-              type="time"
-              className="input"
-              value={draft.opensAt}
-              step={60}
-              disabled={disabled}
-              onChange={(event) => onChange(draft.weekday, { opensAt: event.target.value })}
-            />
-          </div>
-          <div className="field" style={{ minWidth: '9rem' }}>
-            <label htmlFor={closesId} className="label">
-              Chiude
-            </label>
-            <input
-              id={closesId}
-              type="time"
-              className="input"
-              value={draft.closesAt}
-              step={60}
-              disabled={disabled}
-              onChange={(event) => onChange(draft.weekday, { closesAt: event.target.value })}
-            />
-          </div>
-        </>
+        <div className="stack stack-tight">
+          {draft.ranges.map((range, index) => (
+            <div key={index} className="row">
+              <TimeInput
+                label={`${day}, opens`}
+                value={range.opensAt}
+                disabled={disabled}
+                onChange={(opensAt) => onChange(setRange(draft, index, { opensAt }))}
+              />
+              <span className="muted">to</span>
+              <TimeInput
+                label={`${day}, closes`}
+                value={range.closesAt}
+                disabled={disabled}
+                onChange={(closesAt) => onChange(setRange(draft, index, { closesAt }))}
+              />
+              {draft.ranges.length > 1 ? (
+                <button
+                  type="button"
+                  className="button-text small"
+                  disabled={disabled}
+                  onClick={() => onChange(removeRange(draft, index))}
+                >
+                  Remove
+                </button>
+              ) : null}
+              {index === draft.ranges.length - 1 && draft.ranges.length < MAX_RANGES_PER_DAY ? (
+                <button
+                  type="button"
+                  className="button-text small"
+                  disabled={disabled}
+                  onClick={() => onChange(addRange(draft))}
+                >
+                  Add a break
+                </button>
+              ) : null}
+            </div>
+          ))}
+          {issue ? <p className="field-error">{issue}</p> : null}
+        </div>
       ) : (
-        <span className="badge badge-neutral">Chiuso</span>
+        <span className="muted">Closed</span>
       )}
     </fieldset>
+  );
+}
+
+interface TimeInputProps {
+  readonly label: string;
+  readonly value: string;
+  readonly disabled: boolean;
+  readonly onChange: (value: string) => void;
+}
+
+function TimeInput({ label, value, disabled, onChange }: TimeInputProps) {
+  return (
+    <input
+      type="time"
+      aria-label={label}
+      className="input input-time"
+      value={value}
+      step={60}
+      disabled={disabled}
+      onChange={(event) => onChange(event.target.value)}
+    />
   );
 }

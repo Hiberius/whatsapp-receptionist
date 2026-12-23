@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { type AppError, toAppError } from '@/lib/errors/app-error';
+import { logger } from '@/lib/logging/logger';
 import {
   createWhatsAppMessageSenderResolver,
   type WhatsAppMessageSender,
@@ -50,6 +51,17 @@ const WhatsAppOutboxPayloadSchema = z.discriminatedUnion('type', [
 
 export type WhatsAppOutboxPayload = z.infer<typeof WhatsAppOutboxPayloadSchema>;
 
+/** Waits between the attempts to record a message that has already left. */
+const RECORD_RETRY_DELAYS_MS: readonly number[] = [250, 1_000];
+
+/** `interrupted`: left as it is. The queue takes it back when the lock expires. */
+type JobOutcome = 'sent' | 'retry' | 'dead_letter' | 'interrupted';
+
+/** The part of Pino used here, small enough to fake in tests. */
+export interface OutboxLogger {
+  error(obj: Record<string, unknown>, msg: string): void;
+}
+
 export type ProcessWhatsAppOutboxResult = {
   claimedJobs: number;
   sentJobs: number;
@@ -58,21 +70,26 @@ export type ProcessWhatsAppOutboxResult = {
 };
 
 /**
- * Il worker accetta sia un sender già istanziato sia un resolver per tenant.
- * Un sender fisso resta legittimo solo per i test e per gli invii mono-tenant:
- * in produzione la chiave dipende dal tenant del job.
+ * Accepts a sender, or a function that finds one for each business. A fixed
+ * sender is fine in tests; in production the key depends on the job's business.
  */
 export type WhatsAppOutboxSender = WhatsAppMessageSender | WhatsAppMessageSenderResolver;
 
 export class WhatsAppOutboxWorker {
+  private readonly log: OutboxLogger;
+
   constructor(
     private readonly repository: WhatsAppOutboxRepository,
     private readonly messageSender: WhatsAppOutboxSender,
     private readonly options: {
       defaultLimit?: number;
       lockTtlSeconds?: number;
+      recordRetryDelaysMs?: readonly number[];
+      log?: OutboxLogger;
     } = {},
-  ) {}
+  ) {
+    this.log = options.log ?? logger;
+  }
 
   async processReadyJobs(
     input: {
@@ -81,7 +98,7 @@ export class WhatsAppOutboxWorker {
       now?: Date;
     } = {},
   ): Promise<ProcessWhatsAppOutboxResult> {
-    const lockId = input.lockId ?? `ambrogio-outbox-${crypto.randomUUID()}`;
+    const lockId = input.lockId ?? `outbox-${crypto.randomUUID()}`;
     const jobs = await this.repository.claimReadyJobs({
       limit: input.limit ?? this.options.defaultLimit ?? 10,
       lockId,
@@ -95,7 +112,7 @@ export class WhatsAppOutboxWorker {
     };
 
     for (const job of jobs) {
-      const jobResult = await this.processJob(job, input.now ?? new Date());
+      const jobResult = await this.processSafely(job, lockId, input.now ?? new Date());
 
       result.sentJobs += jobResult === 'sent' ? 1 : 0;
       result.retriedJobs += jobResult === 'retry' ? 1 : 0;
@@ -105,113 +122,126 @@ export class WhatsAppOutboxWorker {
     return result;
   }
 
+  /** One job that cannot be saved must not stop the others. Its lock expires and it comes back. */
+  private async processSafely(
+    job: ClaimedWhatsAppOutboxJob,
+    lockId: string,
+    now: Date,
+  ): Promise<JobOutcome> {
+    try {
+      return await this.processJob(job, lockId, now);
+    } catch (error) {
+      this.log.error({ err: error, jobId: job.id }, 'WhatsApp outbox job could not be saved');
+
+      return 'interrupted';
+    }
+  }
+
   private async processJob(
     job: ClaimedWhatsAppOutboxJob,
+    lockId: string,
     now: Date,
-  ): Promise<'sent' | 'retry' | 'dead_letter'> {
+  ): Promise<JobOutcome> {
     const payload = WhatsAppOutboxPayloadSchema.safeParse(job.payload);
 
     if (!payload.success) {
-      await this.repository.markJobDeadLetter({
-        jobId: job.id,
-        error: {
-          code: 'bad_request',
-          message: 'Invalid WhatsApp outbox payload',
-        },
-        messageMetadata: {
-          sendError: {
-            code: 'bad_request',
-            message: 'Invalid WhatsApp outbox payload',
-          },
-        },
-      });
-
-      return 'dead_letter';
+      return this.giveUp(job, {}, 'bad_request', 'Invalid WhatsApp outbox payload');
     }
+
+    const { metadata } = payload.data;
+
+    if (job.attemptCount > job.maxAttempts) {
+      return this.giveUp(job, metadata, 'internal', 'The worker stopped at every attempt');
+    }
+
+    const windowPolicy = evaluateWhatsAppWindowPolicy(job, payload.data, now);
+
+    if (!windowPolicy.allowed) {
+      return this.giveUp(
+        job,
+        { ...metadata, customerServiceWindow: windowPolicy.metadata },
+        windowPolicy.code,
+        windowPolicy.message,
+      );
+    }
+
+    let sent: { providerMessageId: string; rawResponse: unknown };
 
     try {
-      const windowPolicy = evaluateWhatsAppWindowPolicy(job, payload.data, now);
+      const sender = await this.senderFor(job.tenantId);
 
-      if (!windowPolicy.allowed) {
-        await this.repository.markJobDeadLetter({
-          jobId: job.id,
-          error: {
-            code: windowPolicy.code,
-            message: windowPolicy.message,
-          },
-          messageMetadata: {
-            ...payload.data.metadata,
-            customerServiceWindow: windowPolicy.metadata,
-            sendError: {
-              code: windowPolicy.code,
-              message: windowPolicy.message,
-            },
-          },
-        });
-
-        return 'dead_letter';
+      if (!(await this.repository.markSendStarted({ jobId: job.id, lockId }))) {
+        return 'interrupted';
       }
 
-      const messageSender = await this.senderFor(job.tenantId);
-
-      const sent =
-        payload.data.type === 'text'
-          ? await messageSender.sendText({
-              to: job.recipientIdentifier,
-              body: payload.data.text.body,
-              previewUrl: payload.data.text.previewUrl,
-            })
-          : await messageSender.sendTemplate({
-              to: job.recipientIdentifier,
-              name: payload.data.template.name,
-              languageCode: payload.data.template.languageCode,
-              components: payload.data.template.components.map((component) => ({
-                type: component.type,
-                ...(component.subType !== undefined ? { subType: component.subType } : {}),
-                ...(component.index !== undefined ? { index: component.index } : {}),
-                parameters: component.parameters,
-              })),
-            });
-
-      await this.repository.markJobSent({
-        jobId: job.id,
-        providerMessageId: sent.providerMessageId,
-        providerResponse: sent.rawResponse,
-        messageMetadata: {
-          ...payload.data.metadata,
-          providerResponse: sent.rawResponse,
-        },
-      });
-
-      return 'sent';
+      sent = await deliver(sender, job.recipientIdentifier, payload.data);
     } catch (error) {
-      const appError = toAppError(error);
-      const normalizedError = {
-        code: appError.code,
-        message: appError.message,
-      };
-
-      if (shouldRetryWhatsAppSend(appError, job)) {
-        await this.repository.scheduleJobRetry({
-          jobId: job.id,
-          nextAttemptAt: calculateWhatsAppRetryAt(now, job.attemptCount),
-          error: normalizedError,
-        });
-
-        return 'retry';
-      }
-
-      await this.repository.markJobDeadLetter({
-        jobId: job.id,
-        error: normalizedError,
-        messageMetadata: {
-          ...(payload.success ? payload.data.metadata : {}),
-          sendError: normalizedError,
-        },
-      });
-
-      return 'dead_letter';
+      return this.handleSendError(job, metadata, toAppError(error), now);
     }
+
+    // From here on the customer has the message: whatever fails, it is not sent again.
+    await this.recordSent({
+      jobId: job.id,
+      providerMessageId: sent.providerMessageId,
+      providerResponse: sent.rawResponse,
+      messageMetadata: { ...metadata, providerResponse: sent.rawResponse },
+    });
+
+    return 'sent';
+  }
+
+  private async handleSendError(
+    job: ClaimedWhatsAppOutboxJob,
+    metadata: Record<string, unknown>,
+    error: AppError,
+    now: Date,
+  ): Promise<JobOutcome> {
+    if (!shouldRetryWhatsAppSend(error, job)) {
+      return this.giveUp(job, metadata, error.code, error.message);
+    }
+
+    await this.repository.scheduleJobRetry({
+      jobId: job.id,
+      nextAttemptAt: calculateWhatsAppRetryAt(now, job.attemptCount),
+      error: { code: error.code, message: error.message },
+    });
+
+    return 'retry';
+  }
+
+  private async giveUp(
+    job: ClaimedWhatsAppOutboxJob,
+    metadata: Record<string, unknown>,
+    code: string,
+    message: string,
+  ): Promise<JobOutcome> {
+    await this.repository.markJobDeadLetter({
+      jobId: job.id,
+      error: { code, message },
+      messageMetadata: { ...metadata, sendError: { code, message } },
+    });
+
+    return 'dead_letter';
+  }
+
+  private async recordSent(
+    input: Parameters<WhatsAppOutboxRepository['markJobSent']>[0],
+  ): Promise<void> {
+    for (const delayMs of this.options.recordRetryDelaysMs ?? RECORD_RETRY_DELAYS_MS) {
+      try {
+        await this.repository.markJobSent(input);
+
+        return;
+      } catch (error) {
+        this.log.error(
+          { err: error, jobId: input.jobId, providerMessageId: input.providerMessageId },
+          'WhatsApp message sent, but not recorded yet',
+        );
+        await sleep(delayMs);
+      }
+    }
+
+    await this.repository.markJobSent(input);
   }
 
   private async senderFor(tenantId: string): Promise<WhatsAppMessageSender> {
@@ -219,6 +249,36 @@ export class WhatsAppOutboxWorker {
       ? this.messageSender.resolveSender(tenantId)
       : this.messageSender;
   }
+}
+
+function deliver(
+  sender: WhatsAppMessageSender,
+  to: string,
+  payload: WhatsAppOutboxPayload,
+): Promise<{ providerMessageId: string; rawResponse: unknown }> {
+  if (payload.type === 'text') {
+    return sender.sendText({
+      to,
+      body: payload.text.body,
+      previewUrl: payload.text.previewUrl,
+    });
+  }
+
+  return sender.sendTemplate({
+    to,
+    name: payload.template.name,
+    languageCode: payload.template.languageCode,
+    components: payload.template.components.map((component) => ({
+      type: component.type,
+      ...(component.subType !== undefined ? { subType: component.subType } : {}),
+      ...(component.index !== undefined ? { index: component.index } : {}),
+      parameters: component.parameters,
+    })),
+  });
+}
+
+function sleep(milliseconds: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds));
 }
 
 type WhatsAppWindowPolicyResult =

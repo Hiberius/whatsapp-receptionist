@@ -13,12 +13,17 @@ import {
 
 const now = new Date('2026-04-25T10:00:00.000Z');
 
+const ownKeys = {
+  resolve: async (tenantId: string) =>
+    ({ apiKey: `key_of_${tenantId}`, source: 'tenant' }) as const,
+};
+
 describe('Dialog360WhatsAppTemplateClient', () => {
-  it('fetches templates from the 360dialog template endpoint', async () => {
+  it('reads the templates of a business with its own key', async () => {
     const requests: Array<{ url: string; init: RequestInit }> = [];
     const client = new Dialog360WhatsAppTemplateClient({
       apiUrl: 'https://waba-v2.360dialog.io',
-      apiKey: 'test_api_key',
+      credentials: ownKeys,
       fetcher: async (url, init) => {
         requests.push({ url: url.toString(), init: init ?? {} });
 
@@ -26,23 +31,23 @@ describe('Dialog360WhatsAppTemplateClient', () => {
       },
     });
 
-    await expect(client.listTemplates()).resolves.toEqual({ data: [] });
+    await expect(client.listTemplates('tenant_1')).resolves.toEqual({ data: [] });
     expect(requests[0]?.url).toBe(
       'https://waba-v2.360dialog.io/v1/configs/templates?limit=1000&sort=name',
     );
     expect(requests[0]?.init.headers).toMatchObject({
-      'D360-API-KEY': 'test_api_key',
+      'D360-API-KEY': 'key_of_tenant_1',
     });
   });
 
   it('raises upstream errors when template fetch fails', async () => {
     const client = new Dialog360WhatsAppTemplateClient({
       apiUrl: 'https://waba-v2.360dialog.io',
-      apiKey: 'test_api_key',
+      credentials: ownKeys,
       fetcher: async () => Response.json({ error: { message: 'Down' } }, { status: 503 }),
     });
 
-    await expect(client.listTemplates()).rejects.toBeInstanceOf(AppError);
+    await expect(client.listTemplates('tenant_1')).rejects.toBeInstanceOf(AppError);
   });
 });
 
@@ -113,9 +118,36 @@ describe('WhatsAppTemplateSyncService', () => {
   });
 });
 
+describe('WhatsAppTemplateSyncService.syncAllTenants', () => {
+  it('syncs every business, and one failure does not stop the others', async () => {
+    const repository = new FakeTemplateSyncRepository();
+    repository.tenantIds = ['tenant_1', 'tenant_2', 'tenant_3'];
+    const client: WhatsAppTemplateListClient = {
+      async listTemplates(tenantId) {
+        if (tenantId === 'tenant_2') {
+          throw new AppError('upstream_error', 'Revoked key');
+        }
+
+        return [{ name: 'reminder', language: 'en', category: 'UTILITY', status: 'APPROVED' }];
+      },
+    };
+
+    const result = await new WhatsAppTemplateSyncService(client, repository).syncAllTenants({
+      now,
+    });
+
+    expect(result).toEqual({ tenants: 3, failedTenants: 1, syncedTemplates: 2 });
+    expect(repository.upserts.map((upsert) => upsert.tenantId)).toEqual(['tenant_1', 'tenant_3']);
+  });
+});
+
 describe('template normalization helpers', () => {
   it('extracts arrays from common provider response shapes', () => {
     expect(extractTemplateItems([{ name: 'direct' }])).toEqual([{ name: 'direct' }]);
+    // What 360dialog documents for GET /v1/configs/templates.
+    expect(extractTemplateItems({ count: 1, waba_templates: [{ name: 'documented' }] })).toEqual([
+      { name: 'documented' },
+    ]);
     expect(extractTemplateItems({ business_templates: [{ name: 'nested' }] })).toEqual([
       { name: 'nested' },
     ]);
@@ -146,11 +178,16 @@ class FakeTemplateListClient implements WhatsAppTemplateListClient {
 }
 
 class FakeTemplateSyncRepository implements WhatsAppTemplateSyncRepository {
+  tenantIds: string[] = [];
   readonly upserts: Array<{
     tenantId: string;
     templates: SyncedWhatsAppTemplate[];
     syncedAt: Date;
   }> = [];
+
+  async listTenantsWithWhatsApp(): Promise<string[]> {
+    return this.tenantIds;
+  }
 
   async upsertTemplates(input: {
     tenantId: string;

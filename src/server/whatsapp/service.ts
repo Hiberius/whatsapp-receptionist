@@ -1,10 +1,13 @@
 import { AppError, toAppError } from '@/lib/errors/app-error';
 import { env } from '@/lib/env';
+import { detectLanguage, languageFromLocale } from '@/lib/i18n/language';
 import { logger } from '@/lib/logging/logger';
 import { createBookingBridgeService } from '@/server/ai/booking-bridge';
 import { type ReplyOrchestrator } from '@/server/ai/reply-orchestrator';
+import { messagesFor } from '@/server/messages';
 import { createUsageLimitsService, type UsageLimitsService } from '@/server/usage/limits';
 import { WhatsAppAutoReplyService } from '@/server/whatsapp/auto-reply';
+import { isWhatsAppOptOutCommand } from '@/server/whatsapp/opt-out';
 import type { WhatsAppWebhookPayload } from '@/types/whatsapp';
 import {
   extractWhatsAppWebhookEvents,
@@ -29,10 +32,11 @@ export type ProcessWhatsAppWebhookResult = {
   failedEvents: number;
 };
 
+type InboundMessageEvent = Extract<WhatsAppWebhookEvent, { kind: 'message' }>;
+
 export class WhatsAppWebhookService {
   private readonly autoReplyService: WhatsAppAutoReplyService;
-  // Fatto da Claude Code 2026-04-27: usage limits opzionale per conteggio
-  // conversazioni mensili. I test esistenti continuano a passare null.
+  // Optional: counts this month's conversations. Tests can pass null.
   private readonly usageLimits: UsageLimitsService | null;
 
   constructor(
@@ -47,7 +51,7 @@ export class WhatsAppWebhookService {
     this.autoReplyService =
       options.autoReplyService ??
       new WhatsAppAutoReplyService(this.repository, {
-        autoReplyEnabled: options.autoReplyEnabled ?? env.AMBROGIO_AI_AUTOREPLY_ENABLED,
+        autoReplyEnabled: options.autoReplyEnabled ?? env.AI_AUTOREPLY_ENABLED,
         ...(options.replyOrchestrator !== undefined
           ? { replyOrchestrator: options.replyOrchestrator }
           : {}),
@@ -100,24 +104,22 @@ export class WhatsAppWebhookService {
     event: WhatsAppWebhookEvent,
     context: ProcessWhatsAppWebhookContext,
   ): Promise<'processed' | 'duplicate' | 'unresolved' | 'failed'> {
+    const tenant = await this.repository.resolveTenantByPhoneNumberId(event.phoneNumberId);
     const recorded = await this.repository.recordWebhookEvent({
-      tenantId: null,
+      tenantId: tenant?.tenantId ?? null,
       provider: event.provider,
       eventType: event.kind,
       externalId: event.externalId,
       idempotencyKey: event.idempotencyKey,
-      payload: event.payload,
+      // Without a business nobody could ever ask us to erase it: it is not kept.
+      payload: tenant ? event.payload : {},
     });
 
     if (recorded.duplicate || !recorded.eventId) {
       return 'duplicate';
     }
 
-    let tenantId: string | null = null;
-
     try {
-      const tenant = await this.repository.resolveTenantByPhoneNumberId(event.phoneNumberId);
-
       if (!tenant) {
         await this.repository.markWebhookEventFailed(recorded.eventId, {
           code: 'tenant_not_found',
@@ -136,7 +138,7 @@ export class WhatsAppWebhookService {
         return 'unresolved';
       }
 
-      tenantId = tenant.tenantId;
+      const { tenantId } = tenant;
 
       if (event.kind === 'message') {
         await this.processInboundMessage(event, tenantId);
@@ -159,7 +161,7 @@ export class WhatsAppWebhookService {
           code: appError.code,
           message: appError.message,
         },
-        tenantId ?? undefined,
+        tenant?.tenantId,
       );
 
       logger.error(
@@ -175,15 +177,12 @@ export class WhatsAppWebhookService {
     }
   }
 
-  private async processInboundMessage(
-    event: Extract<WhatsAppWebhookEvent, { kind: 'message' }>,
-    tenantId: string,
-  ): Promise<void> {
+  private async processInboundMessage(event: InboundMessageEvent, tenantId: string): Promise<void> {
     const conversation = await this.repository.upsertConversation({
       tenantId,
       channel: 'whatsapp',
       customerIdentifier: event.message.from,
-      customerName: null,
+      customerName: event.message.profileName,
       lastMessageAt: event.occurredAt,
       metadata: {
         provider: event.provider,
@@ -215,93 +214,98 @@ export class WhatsAppWebhookService {
         metricMonth: toMetricMonth(event.occurredAt),
         messagesDelta: 1,
       });
-
-      // Fatto da Claude Code 2026-04-27: una conversation/mese conta una sola
-      // volta verso il limite del piano, anche se il cliente scrive piu' volte.
-      if (this.usageLimits) {
-        await this.usageLimits.registerInboundConversation({
-          tenantId,
-          customerIdentifier: event.message.from,
-          channel: 'whatsapp',
-          now: event.occurredAt,
-        });
-      }
-
-      if (inserted.messageId && event.message.textBody) {
-        if (isWhatsAppOptOutCommand(event.message.textBody)) {
-          await this.repository.upsertCustomerOptOut({
-            tenantId,
-            channel: 'whatsapp',
-            customerIdentifier: event.message.from,
-            reason: 'keyword_stop',
-            optedOutAt: event.occurredAt,
-          });
-          await this.repository.updateInboundMessageAnalysis({
-            tenantId,
-            messageId: inserted.messageId,
-            intent: 'other',
-            confidence: 1,
-            tokensUsed: 0,
-            costCents: 0,
-            metadata: {
-              optOut: {
-                reason: 'keyword_stop',
-                keyword: event.message.textBody,
-              },
-            },
-          });
-          await this.enqueueOptOutConfirmation({
-            tenantId,
-            conversationId: conversation.conversationId,
-            customerIdentifier: event.message.from,
-            inboundExternalId: event.externalId,
-            messageId: inserted.messageId,
-            occurredAt: event.occurredAt,
-          });
-
-          return;
-        }
-
-        await this.autoReplyService.handleInboundMessage({
-          tenantId,
-          conversationId: conversation.conversationId,
-          inboundMessageId: inserted.messageId,
-          inboundExternalId: event.externalId,
-          customerIdentifier: event.message.from,
-          text: event.message.textBody,
-          occurredAt: event.occurredAt,
-          source: 'text',
-          provider: event.provider,
-          whatsappMessageId: event.message.id,
-          phoneNumberId: event.phoneNumberId,
-          displayPhoneNumber: event.displayPhoneNumber,
-          existingMetadata: {
-            provider: event.provider,
-            whatsappMessageId: event.message.id,
-            phoneNumberId: event.phoneNumberId,
-            displayPhoneNumber: event.displayPhoneNumber,
-          },
-        });
-      }
-
-      if (inserted.messageId && event.message.audio) {
-        await this.repository.enqueueVoiceProcessingJob({
-          tenantId,
-          messageId: inserted.messageId,
-          mediaId: event.message.audio.id,
-          mediaMimeType: event.message.audio.mimeType,
-          mediaSha256: event.message.audio.sha256,
-          payload: {
-            provider: event.provider,
-            whatsappMessageId: event.message.id,
-            phoneNumberId: event.phoneNumberId,
-            displayPhoneNumber: event.displayPhoneNumber,
-            customerIdentifier: event.message.from,
-            audio: event.message.audio,
-          },
-        });
-      }
+      await this.usageLimits?.registerInboundConversation({
+        tenantId,
+        conversationId: conversation.conversationId,
+        messageId: inserted.messageId,
+        now: event.occurredAt,
+      });
     }
+
+    // The provider sends an event again when something here failed. The message
+    // is saved by then, and the reply may still be missing: every step below can
+    // run twice without writing to the customer twice.
+    await this.answer(event, {
+      tenantId,
+      conversationId: conversation.conversationId,
+      messageId: inserted.messageId,
+    });
+  }
+
+  private async answer(
+    event: InboundMessageEvent,
+    saved: { tenantId: string; conversationId: string; messageId: string },
+  ): Promise<void> {
+    const { message } = event;
+    const source = {
+      provider: event.provider,
+      whatsappMessageId: message.id,
+      phoneNumberId: event.phoneNumberId,
+      displayPhoneNumber: event.displayPhoneNumber,
+    };
+
+    if (message.audio) {
+      await this.repository.enqueueVoiceProcessingJob({
+        tenantId: saved.tenantId,
+        messageId: saved.messageId,
+        mediaId: message.audio.id,
+        mediaMimeType: message.audio.mimeType,
+        mediaSha256: message.audio.sha256,
+        payload: { ...source, customerIdentifier: message.from, audio: message.audio },
+      });
+    }
+
+    if (!message.textBody) {
+      return;
+    }
+
+    if (isWhatsAppOptOutCommand(message.textBody)) {
+      await this.optOut(event, saved, message.textBody);
+      return;
+    }
+
+    await this.autoReplyService.handleInboundMessage({
+      ...source,
+      tenantId: saved.tenantId,
+      conversationId: saved.conversationId,
+      inboundMessageId: saved.messageId,
+      inboundExternalId: event.externalId,
+      customerIdentifier: message.from,
+      text: message.textBody,
+      occurredAt: event.occurredAt,
+      source: 'text',
+      existingMetadata: source,
+    });
+  }
+
+  private async optOut(
+    event: InboundMessageEvent,
+    saved: { tenantId: string; conversationId: string; messageId: string },
+    text: string,
+  ): Promise<void> {
+    await this.repository.upsertCustomerOptOut({
+      tenantId: saved.tenantId,
+      channel: 'whatsapp',
+      customerIdentifier: event.message.from,
+      reason: 'keyword_stop',
+      optedOutAt: event.occurredAt,
+    });
+    await this.repository.updateInboundMessageAnalysis({
+      tenantId: saved.tenantId,
+      messageId: saved.messageId,
+      intent: 'other',
+      confidence: 1,
+      tokensUsed: 0,
+      costCents: 0,
+      metadata: { optOut: { reason: 'keyword_stop', keyword: text } },
+    });
+    await this.enqueueOptOutConfirmation({
+      ...saved,
+      customerIdentifier: event.message.from,
+      inboundExternalId: event.externalId,
+      text,
+      occurredAt: event.occurredAt,
+    });
   }
 
   private async enqueueOptOutConfirmation(input: {
@@ -310,14 +314,17 @@ export class WhatsAppWebhookService {
     customerIdentifier: string;
     inboundExternalId: string;
     messageId: string;
+    text: string;
     occurredAt: Date;
   }): Promise<void> {
+    const config = await this.repository.getTenantMessagingConfig(input.tenantId);
+    const language = detectLanguage(input.text) ?? languageFromLocale(config.defaultLocale);
+    const body = messagesFor(language).optedOut;
     const outbound = await this.repository.insertOutboundMessage({
       tenantId: input.tenantId,
       conversationId: input.conversationId,
       externalId: `opt-out-confirmation:${input.inboundExternalId}`,
-      content:
-        'Confermo: non riceverai piu messaggi automatici da Ambrogio su WhatsApp. Per riattivarli, contatta direttamente lo studio.',
+      content: body,
       createdAt: input.occurredAt,
       metadata: {
         source: 'whatsapp_opt_out_confirmation',
@@ -326,20 +333,13 @@ export class WhatsAppWebhookService {
       },
     });
 
-    if (!outbound.created || !outbound.messageId) {
-      return;
-    }
-
     await this.repository.enqueueOutboundMessage({
       tenantId: input.tenantId,
       messageId: outbound.messageId,
       recipientIdentifier: input.customerIdentifier,
       payload: {
         type: 'text',
-        text: {
-          body: 'Confermo: non riceverai piu messaggi automatici da Ambrogio su WhatsApp. Per riattivarli, contatta direttamente lo studio.',
-          previewUrl: false,
-        },
+        text: { body: outbound.content, previewUrl: false },
         metadata: {
           source: 'whatsapp_opt_out_confirmation',
           inboundMessageId: input.messageId,
@@ -352,7 +352,6 @@ export class WhatsAppWebhookService {
 
 export function createWhatsAppWebhookService(): WhatsAppWebhookService {
   const repository = new SupabaseWhatsAppWebhookRepository();
-  // Fatto da Claude Code 2026-04-27: aggancio dei limiti usage all'auto-reply.
   const usageLimits = createUsageLimitsService();
 
   return new WhatsAppWebhookService(repository, {
@@ -369,27 +368,4 @@ function toMetricMonth(date: Date): string {
   const month = String(date.getUTCMonth() + 1).padStart(2, '0');
 
   return `${year}-${month}-01`;
-}
-
-function isWhatsAppOptOutCommand(text: string): boolean {
-  const normalized = text
-    .normalize('NFD')
-    .replace(/\p{Diacritic}/gu, '')
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-
-  if (!normalized) {
-    return false;
-  }
-
-  if (/\b(appuntamento|prenotazione|visita|orario|sposta|annulla)\b/.test(normalized)) {
-    return false;
-  }
-
-  return (
-    /\b(stop|unsubscribe|rimuovimi|cancellami|disiscrivimi)\b/.test(normalized) ||
-    /\b(non scrivetemi|non contattatemi|basta messaggi)\b/.test(normalized)
-  );
 }

@@ -1,7 +1,5 @@
-// Test per SupabaseConversationInboxRepository (lato infra) — copre listing,
-// get, update, audit log. Mockiamo client admin con un fluent builder che
-// ritorna risultati programmati via FIFO queue (pattern simile agli altri
-// test di repository Supabase). Service-level tests stanno in inbox.test.ts.
+// The Supabase side of the inbox: lists, reads, updates, audit log. The fake
+// client answers from a queue. The rules of the service are in inbox.test.ts.
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -29,20 +27,17 @@ interface FluentBuilder {
 const state: {
   fromCalls: string[];
   /**
-   * Ogni `.eq()` intercettato, con colonna e valore.
-   *
-   * Senza questa registrazione il fake accettava qualunque catena di query e
-   * rimuovere un filtro `tenant_id` dal codice di produzione lasciava i test
-   * verdi: l'isolamento fra tenant non era coperto da nulla.
+   * Every `.eq()`, with its column and value. Without this record the fake took
+   * any chain, and removing a `tenant_id` filter from the code left the tests green.
    */
   eqCalls: Array<{ table: string; column: unknown; value: unknown }>;
   insertOps: Array<{ table: string; payload: unknown }>;
   updateOps: Array<{ table: string; payload: unknown }>;
-  // queue per terminator-await senza .single() (es. listConversations termina con .limit())
+  // For chains that are awaited without `.single()`, such as lists.
   thenableQueue: FromResult[];
-  // queue per .maybeSingle()
+  // Answers for `.maybeSingle()`.
   maybeSingleQueue: FromResult[];
-  // errore per chain di update/insert/upsert chiusi via .eq().eq()
+  // The error of writes that end with `.eq().eq()`.
   updateThenable: FromResult | null;
 } = {
   fromCalls: [],
@@ -63,7 +58,7 @@ function makeBuilder(table: string): FluentBuilder {
     select: () => builder,
     insert: (payload: unknown) => {
       state.insertOps.push({ table, payload });
-      // chain insert si chiude con .eq() o e' awaited direttamente (insert solo)
+      // An insert ends with `.eq()` or is awaited as it is.
       const tail: FluentBuilder & {
         then: (resolve: (value: FromResult) => void) => void;
       } = {
@@ -87,9 +82,8 @@ function makeBuilder(table: string): FluentBuilder {
     },
     update: (payload: unknown) => {
       state.updateOps.push({ table, payload });
-      // chain update si chiude con .eq().select().maybeSingle() per update
-      // o con .eq() per audit log. Non usiamo then qui — rendiamo
-      // tutto chainable e il terminator pop le queue corrette.
+      // An update ends with `.eq().select().maybeSingle()`, the audit log with
+      // `.eq()`. Everything can be chained, and the last call takes the next answer.
       return builder;
     },
     upsert: (payload: unknown) => {
@@ -108,8 +102,7 @@ function makeBuilder(table: string): FluentBuilder {
   };
 
   function listTerminator(): FluentBuilder {
-    // listConversations / listMessages chiamano .order().limit() e poi await
-    // l'oggetto. Ritorniamo un thenable che pop dalla queue.
+    // Lists are awaited after `.order().limit()`.
     const tail: FluentBuilder & {
       then: (resolve: (value: FromResult) => void) => void;
     } = {
@@ -175,6 +168,11 @@ describe('SupabaseConversationInboxRepository.listConversations', () => {
           metadata: { provider: 'whatsapp_360dialog' },
           created_at: '2026-05-01T08:00:00.000Z',
           updated_at: '2026-05-08T11:00:00.000Z',
+          messages: [
+            previewRow('ai', 'I have asked the team to step in.'),
+            previewRow('customer', 'Can I talk to a person?'),
+            previewRow('customer', 'Hello'),
+          ],
         },
       ],
       error: null,
@@ -200,6 +198,15 @@ describe('SupabaseConversationInboxRepository.listConversations', () => {
         metadata: { provider: 'whatsapp_360dialog' },
         createdAt: '2026-05-01T08:00:00.000Z',
         updatedAt: '2026-05-08T11:00:00.000Z',
+        latestMessage: expect.objectContaining({
+          senderType: 'ai',
+          content: 'I have asked the team to step in.',
+        }),
+        // What a person needs to read before answering, not the reply of the assistant.
+        latestCustomerMessage: expect.objectContaining({
+          senderType: 'customer',
+          content: 'Can I talk to a person?',
+        }),
       },
     ]);
   });
@@ -234,7 +241,7 @@ describe('SupabaseConversationInboxRepository.listConversations', () => {
   });
 
   it('handles invalid metadata gracefully (returns {} for non-objects)', async () => {
-    // Arrange: metadata e' una stringa, deve diventare {}
+    // Metadata that is a string becomes {}.
     state.thenableQueue.push({
       data: [
         {
@@ -262,6 +269,31 @@ describe('SupabaseConversationInboxRepository.listConversations', () => {
 
     // Assert
     expect(result[0]?.metadata).toEqual({});
+  });
+});
+
+describe('SupabaseConversationInboxRepository.listMessages', () => {
+  it('reads the newest messages and gives them back oldest first', async () => {
+    state.thenableQueue.push({
+      data: [
+        previewRow('ai', 'newest', '2026-05-08T11:00:02.000Z'),
+        previewRow('customer', 'before it', '2026-05-08T11:00:01.000Z'),
+      ],
+      error: null,
+    });
+
+    const messages = await new SupabaseConversationInboxRepository().listMessages({
+      tenantId: 'tenant_1',
+      conversationId: 'conv_1',
+      limit: 2,
+    });
+
+    expect(messages.map(({ content }) => content)).toEqual(['before it', 'newest']);
+    expect(state.eqCalls).toContainEqual({
+      table: 'messages',
+      column: 'tenant_id',
+      value: 'tenant_1',
+    });
   });
 });
 
@@ -337,24 +369,16 @@ describe('SupabaseConversationInboxRepository.recordAuditLog', () => {
 });
 
 /**
- * Isolamento fra tenant al livello del repository.
- *
- * Questi test non verificano un comportamento visibile all'utente: verificano
- * che ogni lettura porti con sé il proprio filtro `tenant_id`. Sono necessari
- * perché tutti i moduli server usano il client `service_role`, che scavalca la
- * Row Level Security: a runtime l'unico presidio contro una fuga di dati fra
- * tenant sono questi filtri scritti a mano.
- *
- * Prima che il fake registrasse gli argomenti di `eq`, cancellare un
- * `.eq('tenant_id', ...)` dal codice di produzione lasciava verdi tutti i 521
- * test della suite.
+ * The server reads with the service role, which row level security does not
+ * stop. These `tenant_id` filters are what keeps businesses apart, so every
+ * read must carry its own.
  */
-describe('SupabaseConversationInboxRepository — isolamento tenant', () => {
+describe('SupabaseConversationInboxRepository, businesses kept apart', () => {
   function tenantFilters(): Array<{ table: string; column: unknown; value: unknown }> {
     return state.eqCalls.filter((call) => call.column === 'tenant_id');
   }
 
-  it('filtra per tenant quando elenca le conversazioni', async () => {
+  it('filters by business when it lists conversations', async () => {
     state.thenableQueue.push({ data: [], error: null });
     const repo = new SupabaseConversationInboxRepository();
 
@@ -370,7 +394,7 @@ describe('SupabaseConversationInboxRepository — isolamento tenant', () => {
     });
   });
 
-  it('filtra per tenant quando legge una singola conversazione', async () => {
+  it('filters by business when it reads one conversation', async () => {
     state.maybeSingleQueue.push({ data: null, error: null });
     const repo = new SupabaseConversationInboxRepository();
 
@@ -383,7 +407,7 @@ describe('SupabaseConversationInboxRepository — isolamento tenant', () => {
     });
   });
 
-  it('filtra per tenant quando elenca i messaggi di una conversazione', async () => {
+  it('filters by business when it lists messages', async () => {
     state.thenableQueue.push({ data: [], error: null });
     const repo = new SupabaseConversationInboxRepository();
 
@@ -393,8 +417,8 @@ describe('SupabaseConversationInboxRepository — isolamento tenant', () => {
       limit: 50,
     });
 
-    // Filtrare solo per conversationId non basta: un id di conversazione
-    // indovinato o trapelato darebbe accesso ai messaggi di un altro tenant.
+    // The conversation id is not enough: a guessed or leaked one would open the
+    // messages of another business.
     expect(tenantFilters()).toContainEqual({
       table: 'messages',
       column: 'tenant_id',
@@ -402,7 +426,7 @@ describe('SupabaseConversationInboxRepository — isolamento tenant', () => {
     });
   });
 
-  it('non usa mai il tenant di un altro nei filtri emessi', async () => {
+  it('never filters by a business other than the one asked for', async () => {
     state.thenableQueue.push({ data: [], error: null });
     const repo = new SupabaseConversationInboxRepository();
 
@@ -415,3 +439,17 @@ describe('SupabaseConversationInboxRepository — isolamento tenant', () => {
     expect(foreign).toEqual([]);
   });
 });
+
+function previewRow(
+  senderType: string,
+  content: string,
+  createdAt = '2026-05-08T11:00:00.000Z',
+): Record<string, unknown> {
+  return {
+    sender_type: senderType,
+    content,
+    transcript_text: null,
+    message_type: 'text',
+    created_at: createdAt,
+  };
+}

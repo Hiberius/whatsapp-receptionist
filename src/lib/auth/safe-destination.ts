@@ -1,26 +1,36 @@
 export const DEFAULT_AUTH_DESTINATION = '/dashboard';
 
+/** Any origin does: it only has to be the one the candidate is resolved against. */
+const OWN_ORIGIN = 'https://own-origin.invalid';
+
 /**
- * Valida la destinazione post-login proveniente dal parametro `next`.
+ * Checks where to go next: `next` after sign-in, `returnTo` after Google Calendar.
  *
- * `next` arriva dalla query string, quindi è input non fidato: senza controllo
- * sarebbe un open redirect particolarmente efficace per il phishing, perché
- * porta la vittima fuori dominio subito dopo un login legittimo, sfruttando la
- * fiducia costruita da un flusso appena riuscito.
+ * It comes from the query string, so it is untrusted: unchecked, it would be an
+ * open redirect at the best possible moment for a phishing page, right after a
+ * genuine sign-in.
  *
- * Accettiamo solo path relativi alla nostra origin. I casi rifiutati non sono
- * ipotetici: `//host` è protocol-relative e il browser lo tratta come
- * assoluto, e alcuni browser normalizzano `\` in `/` durante il parsing
- * dell'URL, così `/\evil.example` diventa `//evil.example`.
+ * Only paths on our own origin are accepted. The text alone cannot tell: browsers
+ * read `//host` as a full address, turn `\` into `/`, and drop tabs and newlines,
+ * so `/<tab>/evil.example` becomes `//evil.example`. The candidate is therefore
+ * parsed the way a browser does, and what comes out is what gets used.
  *
- * Vive in un modulo separato dalla route perché Next.js consente ai file
- * `route.ts` solo export riconosciuti (gli handler HTTP e poche config):
- * esportare l'helper dalla route stessa fa fallire la build.
+ * A separate module because Next.js only lets `route.ts` files export handlers.
  */
-export function safeDestination(candidate: string | null): string {
-  if (!candidate) return DEFAULT_AUTH_DESTINATION;
-  if (!candidate.startsWith('/')) return DEFAULT_AUTH_DESTINATION;
-  if (candidate.startsWith('//')) return DEFAULT_AUTH_DESTINATION;
-  if (candidate.includes('\\')) return DEFAULT_AUTH_DESTINATION;
-  return candidate;
+export function safeDestination(
+  candidate: string | null | undefined,
+  fallback: string = DEFAULT_AUTH_DESTINATION,
+): string {
+  if (!candidate?.startsWith('/') || !URL.canParse(candidate, OWN_ORIGIN)) {
+    return fallback;
+  }
+
+  const { origin, pathname, search, hash } = new URL(candidate, OWN_ORIGIN);
+
+  // A path such as `/.//evil.example` resolves to `//evil.example` on our origin.
+  if (origin !== OWN_ORIGIN || pathname.startsWith('//')) {
+    return fallback;
+  }
+
+  return `${pathname}${search}${hash}`;
 }

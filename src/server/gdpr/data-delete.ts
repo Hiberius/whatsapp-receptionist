@@ -1,26 +1,31 @@
-// Fatto da Claude Code l'8 maggio 2026.
-//
-// GDPR Art. 17 — Diritto alla cancellazione (right to be forgotten).
-//
-// Due livelli:
-//   1. Tenant-level: l'azienda chiude l'account. Soft-delete con grace
-//      period 30gg, hard-delete eseguito da job cron giornaliero.
-//   2. Customer-level: cancellazione immediata dei dati di un cliente
-//      finale (no grace period — il customer non ha login, e' un GDPR
-//      request che il tenant onora subito).
-//
-// Pattern allineato a data-export.ts e conversations/inbox.ts.
-
+/**
+ * GDPR art. 17, right to erasure.
+ *
+ * A business that closes its account keeps its data for a 30 day grace period,
+ * then a daily job deletes it. One of its customers is deleted at once: they
+ * have no login and nothing to change their mind about.
+ *
+ * An account can be kept only before the grace period ends, and deleted only
+ * after. The database checks both, so the two can never cross.
+ *
+ * Audio files are erased before the rows. If storage is down nothing is lost
+ * track of, and the same request can be made again.
+ */
 import type { AuthSession } from '@/lib/auth/session';
 import { AppError } from '@/lib/errors/app-error';
+import { maskPhoneNumber } from '@/lib/phone';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
+import { inBatches, readAll } from '@/lib/supabase/read-all';
 import {
   type AuditLogInput,
   type GdprActor,
   normalizeCustomerPhone,
 } from '@/server/gdpr/data-export';
+import { createTenantMediaStorage, type MediaEraser } from '@/server/storage/media-storage';
 
 export const TENANT_DELETION_GRACE_PERIOD_MS = 30 * 24 * 60 * 60 * 1000;
+
+const RECORDINGS_AT_ONCE = 20;
 
 export type TenantDeletionRequest = {
   tenantId: string;
@@ -52,13 +57,16 @@ export interface GdprDeleteRepository {
     exists: boolean;
   }>;
   scheduleTenantSoftDelete(input: { tenantId: string; deletedAt: Date }): Promise<void>;
-  clearTenantSoftDelete(tenantId: string): Promise<boolean>;
+  /** False when the grace period is over: from then on the deletion can be running. */
+  clearTenantSoftDelete(input: { tenantId: string; now: Date }): Promise<boolean>;
   listTenantsDueForHardDelete(now: Date): Promise<ScheduledTenantDeletion[]>;
-  hardDeleteTenant(tenantId: string): Promise<void>;
+  /** False when the business is not due for deletion. */
+  hardDeleteTenant(input: { tenantId: string; now: Date }): Promise<boolean>;
   countCustomerRows(input: {
     tenantId: string;
     customerPhone: string;
   }): Promise<CustomerDeletionResult['breakdown']>;
+  listCustomerVoiceMessages(input: { tenantId: string; customerPhone: string }): Promise<string[]>;
   deleteCustomerRows(input: {
     tenantId: string;
     customerPhone: string;
@@ -67,7 +75,10 @@ export interface GdprDeleteRepository {
 }
 
 export class GdprDeleteService {
-  constructor(private readonly repository: GdprDeleteRepository) {}
+  constructor(
+    private readonly repository: GdprDeleteRepository,
+    private readonly media: MediaEraser,
+  ) {}
 
   async requestTenantDeletion(input: {
     session: AuthSession;
@@ -134,10 +145,14 @@ export class GdprDeleteService {
       throw new AppError('conflict', 'No deletion request to cancel');
     }
 
-    const cleared = await this.repository.clearTenantSoftDelete(input.session.tenantId);
+    const now = input.now ?? new Date();
+    const cleared = await this.repository.clearTenantSoftDelete({
+      tenantId: input.session.tenantId,
+      now,
+    });
 
     if (!cleared) {
-      throw new AppError('not_found', 'Tenant deletion request not found');
+      throw new AppError('conflict', 'The grace period is over: the account is being deleted');
     }
 
     await this.repository.recordAuditLog({
@@ -149,7 +164,7 @@ export class GdprDeleteService {
       ipAddress: input.actor?.ipAddress ?? null,
       userAgent: input.actor?.userAgent ?? null,
       metadata: {
-        cancelledAt: (input.now ?? new Date()).toISOString(),
+        cancelledAt: now.toISOString(),
         previousScheduledHardDeleteAt: status.deletedAt,
       },
     });
@@ -173,11 +188,13 @@ export class GdprDeleteService {
       throw new AppError('conflict', 'Grace period has not elapsed yet');
     }
 
-    await this.repository.hardDeleteTenant(input.tenantId);
+    await this.media.eraseTenant(input.tenantId);
 
-    // Audit_log row con tenant_id ora nullo (FK on delete set null in
-    // 202605080001_audit_log_gdpr_actions.sql). Ne scriviamo una nuova
-    // con tenantId=null per registrare l'esecuzione.
+    if (!(await this.repository.hardDeleteTenant({ tenantId: input.tenantId, now }))) {
+      throw new AppError('conflict', 'Tenant is no longer due for deletion');
+    }
+
+    // The business no longer exists, so the record of its deletion has no owner.
     await this.repository.recordAuditLog({
       tenantId: null,
       userId: null,
@@ -214,8 +231,20 @@ export class GdprDeleteService {
       before.conversations + before.messages + before.appointments + before.optOuts;
 
     if (totalBefore === 0) {
-      // GDPR no-leak: rispondiamo 404 invece di rivelare assenza dati.
       throw new AppError('not_found', 'No data found for the given customer');
+    }
+
+    const voiceMessages = await this.repository.listCustomerVoiceMessages({
+      tenantId: input.session.tenantId,
+      customerPhone,
+    });
+
+    for (const batch of inBatches(voiceMessages, RECORDINGS_AT_ONCE)) {
+      await Promise.all(
+        batch.map((messageId) =>
+          this.media.eraseVoiceMessage({ tenantId: input.session.tenantId, messageId }),
+        ),
+      );
     }
 
     const breakdown = await this.repository.deleteCustomerRows({
@@ -234,7 +263,8 @@ export class GdprDeleteService {
       ipAddress: input.actor?.ipAddress ?? null,
       userAgent: input.actor?.userAgent ?? null,
       metadata: {
-        customerPhone,
+        customerMasked: maskPhoneNumber(customerPhone),
+        recordings: voiceMessages.length,
         deleted,
         breakdown,
         executedAt: (input.now ?? new Date()).toISOString(),
@@ -249,6 +279,8 @@ export class GdprDeleteService {
     };
   }
 }
+
+type TenantAt = { tenantId: string; now: Date };
 
 export class SupabaseGdprDeleteRepository implements GdprDeleteRepository {
   private readonly supabase = createSupabaseAdminClient();
@@ -290,7 +322,7 @@ export class SupabaseGdprDeleteRepository implements GdprDeleteRepository {
     }
   }
 
-  async clearTenantSoftDelete(tenantId: string): Promise<boolean> {
+  async clearTenantSoftDelete({ tenantId, now }: TenantAt): Promise<boolean> {
     const { data, error } = await this.supabase
       .from('tenants')
       .update({
@@ -299,6 +331,7 @@ export class SupabaseGdprDeleteRepository implements GdprDeleteRepository {
         updated_at: new Date().toISOString(),
       })
       .eq('id', tenantId)
+      .gt('deleted_at', now.toISOString())
       .select('id');
 
     if (error) {
@@ -325,15 +358,20 @@ export class SupabaseGdprDeleteRepository implements GdprDeleteRepository {
     }));
   }
 
-  async hardDeleteTenant(tenantId: string): Promise<void> {
-    // Cascade FKs cancellano gia' tutte le tabelle child. audit_log ha
-    // ON DELETE SET NULL (vedi 202605080001) quindi sopravvive con
-    // tenant_id=null come compliance log.
-    const { error } = await this.supabase.from('tenants').delete().eq('id', tenantId);
+  async hardDeleteTenant({ tenantId, now }: TenantAt): Promise<boolean> {
+    // Every other table goes with it, except audit_log, which stays without an owner.
+    const { data, error } = await this.supabase
+      .from('tenants')
+      .delete()
+      .eq('id', tenantId)
+      .lte('deleted_at', now.toISOString())
+      .select('id');
 
     if (error) {
       throw toRepositoryError('Failed to hard delete tenant', error);
     }
+
+    return (data ?? []).length > 0;
   }
 
   async countCustomerRows(input: {
@@ -397,87 +435,52 @@ export class SupabaseGdprDeleteRepository implements GdprDeleteRepository {
     };
   }
 
+  async listCustomerVoiceMessages(input: {
+    tenantId: string;
+    customerPhone: string;
+  }): Promise<string[]> {
+    const messages = await readAll<{ id: string }>(
+      (from, to) =>
+        this.supabase
+          .from('messages')
+          .select('id, conversations!inner(customer_identifier)')
+          .eq('tenant_id', input.tenantId)
+          .eq('message_type', 'audio')
+          .eq('conversations.customer_identifier', input.customerPhone)
+          .order('id')
+          .range(from, to),
+      (cause) => toRepositoryError('Failed to list customer recordings', cause),
+    );
+
+    return messages.map((message) => message.id);
+  }
+
   async deleteCustomerRows(input: {
     tenantId: string;
     customerPhone: string;
   }): Promise<CustomerDeletionResult['breakdown']> {
-    // Tipicamente messages e' on delete cascade dalla conversation, quindi
-    // cancelliamo le conversations e poi appointments + opt_outs.
-    const breakdown: CustomerDeletionResult['breakdown'] = {
-      conversations: 0,
-      messages: 0,
-      appointments: 0,
-      optOuts: 0,
+    // One transaction in the database, so an error never leaves half a customer.
+    const { data, error } = await this.supabase
+      .rpc('erase_customer', { p_tenant_id: input.tenantId, p_customer: input.customerPhone })
+      .single();
+
+    if (error) {
+      throw toRepositoryError('Failed to erase customer data', error);
+    }
+
+    const erased = data as {
+      conversations: number;
+      messages: number;
+      appointments: number;
+      opt_outs: number;
     };
 
-    const conversations = await this.supabase
-      .from('conversations')
-      .select('id')
-      .eq('tenant_id', input.tenantId)
-      .eq('customer_identifier', input.customerPhone);
-
-    if (conversations.error) {
-      throw toRepositoryError('Failed to read conversations for delete', conversations.error);
-    }
-
-    const conversationIds = ((conversations.data ?? []) as Array<{ id: string }>).map(
-      (row) => row.id,
-    );
-
-    if (conversationIds.length > 0) {
-      const messagesDelete = await this.supabase
-        .from('messages')
-        .delete({ count: 'exact' })
-        .eq('tenant_id', input.tenantId)
-        .in('conversation_id', conversationIds);
-
-      if (messagesDelete.error) {
-        throw toRepositoryError('Failed to delete customer messages', messagesDelete.error);
-      }
-
-      breakdown.messages = messagesDelete.count ?? 0;
-
-      const conversationsDelete = await this.supabase
-        .from('conversations')
-        .delete({ count: 'exact' })
-        .eq('tenant_id', input.tenantId)
-        .in('id', conversationIds);
-
-      if (conversationsDelete.error) {
-        throw toRepositoryError(
-          'Failed to delete customer conversations',
-          conversationsDelete.error,
-        );
-      }
-
-      breakdown.conversations = conversationsDelete.count ?? conversationIds.length;
-    }
-
-    const appointmentsDelete = await this.supabase
-      .from('appointments')
-      .delete({ count: 'exact' })
-      .eq('tenant_id', input.tenantId)
-      .or(`customer_identifier.eq.${input.customerPhone},customer_phone.eq.${input.customerPhone}`);
-
-    if (appointmentsDelete.error) {
-      throw toRepositoryError('Failed to delete customer appointments', appointmentsDelete.error);
-    }
-
-    breakdown.appointments = appointmentsDelete.count ?? 0;
-
-    const optOutsDelete = await this.supabase
-      .from('opt_outs')
-      .delete({ count: 'exact' })
-      .eq('tenant_id', input.tenantId)
-      .eq('customer_identifier', input.customerPhone);
-
-    if (optOutsDelete.error) {
-      throw toRepositoryError('Failed to delete customer opt-outs', optOutsDelete.error);
-    }
-
-    breakdown.optOuts = optOutsDelete.count ?? 0;
-
-    return breakdown;
+    return {
+      conversations: erased.conversations,
+      messages: erased.messages,
+      appointments: erased.appointments,
+      optOuts: erased.opt_outs,
+    };
   }
 
   async recordAuditLog(input: AuditLogInput): Promise<void> {
@@ -499,7 +502,7 @@ export class SupabaseGdprDeleteRepository implements GdprDeleteRepository {
 }
 
 export function createGdprDeleteService(): GdprDeleteService {
-  return new GdprDeleteService(new SupabaseGdprDeleteRepository());
+  return new GdprDeleteService(new SupabaseGdprDeleteRepository(), createTenantMediaStorage());
 }
 
 function assertOwner(session: AuthSession): asserts session is AuthSession & { role: 'owner' } {

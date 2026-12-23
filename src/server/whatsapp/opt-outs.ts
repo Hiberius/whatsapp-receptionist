@@ -1,4 +1,5 @@
 import { AppError } from '@/lib/errors/app-error';
+import { maskPhoneNumber } from '@/lib/phone';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import type { AuthSession } from '@/lib/auth/session';
 
@@ -106,7 +107,8 @@ export class WhatsAppOptOutService {
       userAgent: input.userAgent ?? null,
       metadata: {
         channel: 'whatsapp',
-        customerIdentifier,
+        // The log outlives the customer's data: it must not keep the number.
+        customerMasked: maskPhoneNumber(customerIdentifier),
         revoked,
         revokedAt: revokedAt.toISOString(),
         previousReason: existing?.reason ?? null,

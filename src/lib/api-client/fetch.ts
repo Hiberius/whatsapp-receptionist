@@ -1,47 +1,24 @@
-// Fatto da Claude Code il 27 aprile 2026.
+// The one fetcher used in the browser. It serializes the body, unwraps the
+// `{ ok, data | error }` envelope, validates `data` with the given Zod schema
+// and turns every failure into a typed `ApiError`.
 //
-// `apiFetch<T>(...)` e' il fetcher centrale del client. Si occupa di:
-// - serializzare il body JSON;
-// - normalizzare gli URL (assoluti o relativi alla baseUrl);
-// - parsare l'envelope { ok, data | error };
-// - validare `data` con lo schema Zod fornito;
-// - mappare errori di rete e di parsing a `ApiError` tipizzato.
-//
-// USO PREVISTO: browser-side (Client Components, useEffect, hook custom).
-// Per uso server-side (RSC/Server Actions) invocare direttamente i service
-// in `src/server/...`. Il fetcher non gestisce cookie pass-through e non e'
-// pensato per chiamate server-to-server.
+// Browser only: on the server, call the services in `src/server` directly.
 
 import { z } from 'zod';
 
 import { ApiError, ApiErrorEnvelopeSchema, type ApiErrorCode } from './types';
 
 export type ApiFetchOptions<TSchema extends z.ZodTypeAny> = {
-  /**
-   * Schema Zod che descrive il payload `data` di una risposta success.
-   */
+  /** Zod schema of `data` in a successful answer. */
   schema: TSchema;
-  /**
-   * Metodo HTTP. Default: 'GET'.
-   */
+  /** `GET` when left out. */
   method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
-  /**
-   * Body JSON-serializzabile. Aggiunge automaticamente
-   * `Content-Type: application/json`.
-   */
+  /** Sent as JSON, with the matching `Content-Type`. */
   body?: unknown;
-  /**
-   * Header aggiuntivi.
-   */
   headers?: Record<string, string>;
-  /**
-   * AbortSignal per cancellare la richiesta in flight.
-   */
+  /** Cancels the request while it is under way. */
   signal?: AbortSignal;
-  /**
-   * Base URL per percorsi relativi. Default: stringa vuota (relative path).
-   * Utile per testing con un URL fittizio.
-   */
+  /** Prefix for relative paths. Empty by default; tests pass a fake origin. */
   baseUrl?: string;
 };
 

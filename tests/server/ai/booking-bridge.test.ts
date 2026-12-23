@@ -1,6 +1,4 @@
-/* eslint-disable no-restricted-syntax -- Test fixtures: il fake mock del booking
-service viene castato a `AppointmentBookingService` solo per soddisfare la
-firma del costruttore. La validazione runtime non aggiungerebbe valore in test. */
+/* eslint-disable no-restricted-syntax -- the fake service is cast to match the constructor */
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -50,13 +48,12 @@ describe('BookingBridgeService', () => {
         },
       },
     });
-    expect(reply.replyText).toContain('Ho trovato questi slot');
-    expect(reply.replyText).toContain('confermo 1');
+    expect(reply.replyText).toContain('Ho trovato questi orari');
+    expect(reply.replyText).toContain('Rispondi 1, 2 o 3');
     expect(savedSlots(repository)).toHaveLength(3);
     expect(booking.availabilityCalls[0]).toMatchObject({
       tenantId: 'tenant_1',
       serviceId: 'service_1',
-      maxSlots: 3,
     });
   });
 
@@ -84,7 +81,6 @@ describe('BookingBridgeService', () => {
     expect(booking.availabilityCalls[0]).toMatchObject({
       from: new Date('2026-04-28T13:00:00.000Z'),
       to: new Date('2026-04-28T18:00:00.000Z'),
-      maxSlots: 20,
     });
     expect(savedSlots(repository).map((item) => item.start)).toEqual([
       '2026-04-28T14:00:00.000Z',
@@ -147,7 +143,7 @@ describe('BookingBridgeService', () => {
       metadata: {
         bookingBridge: {
           action: 'appointment_created',
-          appointmentId: 'appointment_1',
+          appointmentId: 'message_1',
         },
       },
     });
@@ -155,11 +151,12 @@ describe('BookingBridgeService', () => {
       tenantId: 'tenant_1',
       serviceId: 'service_1',
       conversationId: 'conversation_1',
+      appointmentId: 'message_1',
       customerIdentifier: '393331112233',
       customerPhone: '393331112233',
       scheduledAt: new Date('2026-04-28T10:00:00.000Z'),
       requireCalendarSync: false,
-      sendConfirmation: true,
+      sendConfirmation: false,
     });
     expect(repository.cleared).toBe(true);
     expect(reply.replyText).toContain('Perfetto, ho prenotato');
@@ -260,7 +257,6 @@ describe('BookingBridgeService', () => {
       serviceId: 'service_1',
       excludeAppointmentId: 'appointment_1',
       durationMinutes: 30,
-      maxSlots: 20,
     });
     expect(repository.savedState).toMatchObject({
       status: 'reschedule_slots_proposed',
@@ -285,7 +281,7 @@ describe('BookingBridgeService', () => {
       appointmentId: 'appointment_1',
       scheduledAt: new Date('2026-04-28T10:00:00.000Z'),
       requireCalendarSync: false,
-      sendConfirmation: true,
+      sendConfirmation: false,
     });
     expect(repository.cleared).toBe(true);
   });
@@ -301,11 +297,18 @@ describe('BookingBridgeService', () => {
       booking as unknown as AppointmentBookingService,
     );
 
-    const reply = await service.createBookingReply({
+    const question = await service.createBookingReply({
       ...baseInput(),
       text: 'Vorrei annullare il mio appuntamento',
       intent: 'cancellation_request',
     });
+
+    expect(question.metadata).toMatchObject({
+      bookingBridge: { action: 'cancellation_confirmation_requested' },
+    });
+    expect(booking.cancelCalls).toEqual([]);
+
+    const reply = await service.createBookingReply({ ...baseInput(), text: 'Sì, grazie' });
 
     expect(reply).toMatchObject({
       metadata: {
@@ -319,7 +322,7 @@ describe('BookingBridgeService', () => {
       tenantId: 'tenant_1',
       appointmentId: 'appointment_1',
       requireCalendarSync: false,
-      sendCancellation: true,
+      sendCancellation: false,
     });
   });
 
@@ -340,11 +343,18 @@ describe('BookingBridgeService', () => {
       booking as unknown as AppointmentBookingService,
     );
 
-    const reply = await service.createBookingReply({
+    const question = await service.createBookingReply({
       ...baseInput(),
       text: 'Annulla quello delle 15',
       intent: 'cancellation_request',
     });
+
+    expect(question.metadata).toMatchObject({
+      bookingBridge: { action: 'cancellation_confirmation_requested' },
+    });
+    expect(booking.cancelCalls).toEqual([]);
+
+    const reply = await service.createBookingReply({ ...baseInput(), text: 'Sì, grazie' });
 
     expect(reply.metadata).toMatchObject({
       bookingBridge: {
@@ -378,11 +388,18 @@ describe('BookingBridgeService', () => {
       booking as unknown as AppointmentBookingService,
     );
 
-    const reply = await service.createBookingReply({
+    const question = await service.createBookingReply({
       ...baseInput(),
       text: 'Annulla la visita di Mario',
       intent: 'cancellation_request',
     });
+
+    expect(question.metadata).toMatchObject({
+      bookingBridge: { action: 'cancellation_confirmation_requested' },
+    });
+    expect(booking.cancelCalls).toEqual([]);
+
+    const reply = await service.createBookingReply({ ...baseInput(), text: 'Sì, grazie' });
 
     expect(reply.metadata).toMatchObject({
       bookingBridge: {
@@ -618,14 +635,15 @@ class FakeBookingBridgeRepository implements BookingBridgeRepository {
     return this.savedState;
   }
 
-  async saveConversationBookingState(input: { state: ConversationBookingState }): Promise<void> {
-    this.savedState = input.state;
-    this.cleared = false;
+  async getEarlierReply(): Promise<null> {
+    return null;
   }
 
-  async clearConversationBookingState(): Promise<void> {
-    this.savedState = null;
-    this.cleared = true;
+  async saveConversationBookingState(input: {
+    state: ConversationBookingState | null;
+  }): Promise<void> {
+    this.savedState = input.state;
+    this.cleared = input.state === null;
   }
 
   async listCustomerAppointments(): Promise<CustomerAppointmentForBridge[]> {
@@ -688,6 +706,7 @@ function baseInput() {
   return {
     tenantId: 'tenant_1',
     conversationId: 'conversation_1',
+    messageId: 'message_1',
     customerIdentifier: '393331112233',
     customerName: null,
     text: 'Vorrei prenotare',

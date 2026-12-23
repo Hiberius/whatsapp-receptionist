@@ -1,336 +1,238 @@
-<div align="center">
-  <img src="docs/screenshots/hero-banner.svg" alt="WhatsApp Receptionist — open-source AI receptionist that books real appointments on WhatsApp" width="100%" />
+<h1 align="center">WhatsApp Receptionist</h1>
 
-# WhatsApp Receptionist
+<p align="center">
+  <strong>An open-source AI receptionist for WhatsApp.</strong><br>
+  It answers your customers, books their appointments and calls you when a person is needed.
+</p>
 
-### The open-source AI receptionist that books real appointments on WhatsApp
+<p align="center">
+  <a href="#upgraded-with-claude-opus-56"><img alt="Upgraded with Claude Opus 5.6" src="https://img.shields.io/badge/upgraded_with-Claude_Opus_5.6-d12d6c?style=flat-square&logo=claude&logoColor=white&labelColor=1d1a1e"></a>
+  <a href="https://github.com/Hiberius/whatsapp-receptionist/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/Hiberius/whatsapp-receptionist?style=flat-square&color=1d1a1e&labelColor=1d1a1e"></a>
+  <a href="https://github.com/Hiberius/whatsapp-receptionist/actions/workflows/ci.yml"><img alt="Tests" src="https://img.shields.io/github/actions/workflow/status/Hiberius/whatsapp-receptionist/ci.yml?branch=main&style=flat-square&label=tests&labelColor=1d1a1e"></a>
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-1d1a1e?style=flat-square&labelColor=1d1a1e"></a>
+</p>
 
-**Crafted in Italy 🇮🇹 · GDPR-first · Self-hostable · MIT**
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#compared-with-n8n-and-meta-business-agent">Comparison</a> ·
+  <a href="docs/FAQ.md">FAQ</a> ·
+  <a href="docs/DEPLOYMENT.md">Going live</a> ·
+  <a href="#work-with-us"><strong>Work with us</strong></a>
+</p>
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Built with Next.js](https://img.shields.io/badge/Next.js-15.5-black?logo=next.js)](https://nextjs.org/)
-[![React](https://img.shields.io/badge/React-19-149eca?logo=react)](https://react.dev/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.9_strict-3178c6?logo=typescript)](https://www.typescriptlang.org/)
-[![Anthropic Claude](https://img.shields.io/badge/Anthropic-Claude-D97757?logo=anthropic)](https://anthropic.com)
-[![Tests](https://img.shields.io/badge/tests-544%20+%2056%20E2E-brightgreen)](#quality-gate)
-[![Production vulnerabilities](https://img.shields.io/badge/prod%20vulnerabilities-0-brightgreen)](docs/SECURITY-AUDIT-NOTES.md)
-[![GDPR](https://img.shields.io/badge/GDPR-first-2563eb)](#gdpr--security)
-[![Stars](https://img.shields.io/github/stars/Hiberius/whatsapp-receptionist?style=social)](https://github.com/Hiberius/whatsapp-receptionist/stargazers)
+<p>
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/booking-still.webp">
+  <img src="docs/media/booking.webp" width="100%" alt="On WhatsApp, Sofia asks for teeth whitening on Saturday, gets three free times and picks the first. The appointment appears in the calendar, marked as booked by the assistant.">
+</picture>
+</p>
 
-[Project status](docs/PROJECT-STATUS.md) · [Quickstart](#quickstart) · [Documentation](docs/) · [Roadmap](docs/ROADMAP.md) · [Italiano 🇮🇹](README.it.md)
+<p align="center"><em>Real screens of the app, running without a Claude key. The dental practice is made up: <code>npm run demo</code> creates it.</em></p>
 
-</div>
+**Want it on your number without installing anything?** We are [Generation L](https://generationl.agency/?utm_source=github&utm_campaign=whatsapp-receptionist), we made it, and we set it up for businesses. [Get a proposal](https://generationl.agency/get-a-proposal?utm_source=github&utm_campaign=whatsapp-receptionist) or write to [christian@generationl.agency](mailto:christian@generationl.agency?subject=WhatsApp%20Receptionist).
 
----
+## It is 9 pm and someone wants to book
+
+The practice closed at six. At 9:04 Sofia asks what teeth whitening costs, then if she can have it on Saturday. At 9:06 she knows the price and has an appointment, and nobody on the team has touched a phone.
+
+This is a WhatsApp AI receptionist and appointment bot for clinics, salons, studios and anyone else who works by appointment. You run it on your own server, with your own data, under the MIT license.
 
 ## What it does
 
-A customer sends a WhatsApp message — text or voice note — at 22:40 on a Sunday. The AI understands
-what they want, checks the real availability on your calendar, books the appointment, and confirms
-it. When the message needs a person instead, it escalates to you and tells the customer someone is
-coming.
+### Books appointments in the chat
 
-- **Receives WhatsApp messages and voice notes**, around the clock
-- **Understands intent and books real appointments** on Google Calendar, with confirmations and reminders
-- **Hands off to a human** when a guardrail fires or the customer asks — the conversation flips state, you get an email, the customer is told
-- **Multi-tenant**: each tenant connects its own WhatsApp number and configures its own hours, services, knowledge base and assistant persona
+Customers write the way they always do: "Saturday morning?", "next week after 5pm", "venerdì pomeriggio". The app reads the date, checks your opening hours, the length of the service and what is already taken, Google Calendar included, and offers up to three times. They move or cancel in the same chat.
 
-<img src="docs/screenshots/landing-1280.png" alt="Landing page" width="100%" />
+A language model never decides whether 3 pm is free. That part is code, and the database refuses two appointments in the same slot.
 
-> The screenshots in this README are captured from the running application with
-> `node scripts/capture-screenshots.mjs`. They are not mockups.
+### Calls a person when one is needed
 
----
+<p>
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/handoff-still.webp">
+  <img src="docs/media/handoff.webp" width="100%" alt="Marcus writes that his tooth is bleeding. The assistant tells him that someone has been alerted, the page of the day shows that one customer is waiting, and Maya from the practice replies in person.">
+</picture>
+</p>
 
-## Honest state of play
+An emergency, a legal threat, a customer who asks for someone: the conversation goes to the top of your screen, your team gets an email if you have connected an email service, and the customer hears that somebody is coming. From then on the assistant is silent in that chat until you hand it back.
 
-Most open-source READMEs describe the best version of the project. This one describes the actual
-one. The full breakdown, with the commands to reproduce every number, is in
-**[docs/PROJECT-STATUS.md](docs/PROJECT-STATUS.md)**.
+A list of warning signs is checked before any AI reads the message, and the model is told to call a person too. No list catches every way of describing an emergency, so try it with the words your customers use.
 
-| Layer | State |
-|---|---|
-| Domain services (`src/server/`) | **Real.** Booking with availability and a GiST constraint against double-booking, Stripe subscription lifecycle, WhatsApp outbox with `FOR UPDATE SKIP LOCKED`, retry/backoff and dead-letter, webhook idempotency, Google Calendar OAuth, pgvector RAG, GDPR Art. 15/17. |
-| Database (`supabase/migrations/`) | **Real.** 22 tables, RLS on every one, `timestamptz` throughout, money as integer cents. |
-| Security primitives | **Real.** Stripe signature over the raw body, timing-safe secret comparison, HMAC-signed OAuth state bound to the tenant, AES-256-GCM for stored credentials, nonce-based CSP. |
-| Self-service signup | **Working.** Register → magic link → `/auth/callback` → onboarding → dashboard, with auth guards on every authenticated segment. |
-| Tenant dashboard | **Working.** Dashboard, conversations inbox with operator reply, calendar, billing, WhatsApp settings, business hours, services, AI persona, knowledge base — all reading live tenant data. |
-| Multi-tenant WhatsApp | **Working.** Each tenant connects its own number. The API key is encrypted at rest and resolved per tenant at send time; a number cannot be claimed by a second tenant. |
-| Human escalation | **Working.** Status change, operator email with context and a deep link, and an acknowledgement to the customer. |
-| Background jobs | **Working.** Seven cron jobs, with a regression test tying `vercel.json` to the exported route handlers. |
-| Data retention | **Working.** A daily job enforcing exactly the thresholds the privacy policy states, with a dry-run mode and a test that fails if code and policy diverge. |
-| Alerting | **Partial.** A watchdog emails an alert when the outbound queue stops draining. No Sentry yet, so individual exceptions are logged but not aggregated. |
-| Tenant isolation | **Partly proven.** Repository filters are covered by regression tests that fail when a `tenant_id` filter is deleted. RLS itself is still never exercised at runtime. **The most important open item.** |
-| Cross-tenant admin panel | **Not wired.** Those reads bypass RLS and need a dedicated service with isolation tests. The screens say so rather than showing invented data. |
+### Knows your prices and your house rules
 
-**41 frontend pages · 41 API routes · 22 tables · 544 unit and integration tests · 56 Playwright E2E
-tests · production build verified · zero vulnerabilities in production dependencies.**
+Prices, services and opening hours come from your settings. For everything else, from parking to aftercare, you write notes in plain words and the assistant answers from those.
 
----
+<table>
+  <tr>
+    <td width="50%"><img src="docs/media/services.webp" alt="Services and prices: an aligner consultation is free, a check-up and cleaning is $120, an emergency visit is $95"></td>
+    <td width="50%"><img src="docs/media/knowledge.webp" alt="What Ava knows: notes in plain words about parking, insurance and what to do before a whitening session"></td>
+  </tr>
+</table>
 
-## Quickstart
+### Listens to voice notes, sends reminders, stops when asked
+
+With an ElevenLabs key, voice notes are transcribed and answered in writing. Once Meta has approved your templates, reminders leave 24 hours and one hour before the appointment. A customer who writes STOP gets no more messages.
+
+### Works for one business or for all your clients
+
+One installation can host many businesses. Each has its own number, settings, notes and conversations, kept apart from the others. If you want to sell it as a service, monthly plans with Stripe are already in.
+
+## One page tells you who is waiting
+
+<img src="docs/media/today.webp" width="100%" alt="The page of the day: two customers are waiting for a person, with what they wrote and when, and the next appointments below">
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/media/conversations.webp" alt="All the conversations, with the last message and who is answering: the assistant or a person"></td>
+    <td width="50%"><img src="docs/media/calendar.webp" alt="The calendar, day by day, with who booked each appointment"></td>
+  </tr>
+</table>
+
+On a phone it is the same app, because that is where you will be when Marcus writes.
+
+<p align="center">
+  <img src="docs/media/phone-today.webp" width="31%" alt="The page of the day on a phone">
+  <img src="docs/media/phone-conversation.webp" width="31%" alt="A conversation on a phone, with the box to reply in person">
+  <img src="docs/media/phone-calendar.webp" width="31%" alt="The calendar on a phone">
+</p>
+
+## Upgraded with Claude Opus 5.6
+
+For version 0.3 we went through the whole code with Claude Opus 5.6, ran the app against a real database and fixed what did not work. The same model now writes the replies, with Haiku 5.5 sorting the messages before it.
+
+| Until 0.2 | Now |
+| --- | --- |
+| It understood Italian only | English and Italian, in the language of the customer. The app and the docs are in English |
+| A reply could wait a minute before leaving | It leaves as soon as it is written |
+| The assistant did not know your prices or opening hours | It reads them from your settings |
+| The customer's next message undid a handoff | It lasts until you give the conversation back |
+| The tables could not be created in an empty database | They can, and a test does it on every change |
+| With Docker, no message was ever sent | A scheduler runs next to the app |
+
+The full list, including the bugs we would rather not talk about, is in the [changelog](CHANGELOG.md).
+
+## Quick start
+
+You need Node.js 22 and a free [Supabase](https://supabase.com) project. To try it you do not need a WhatsApp number or a Claude key.
 
 ```bash
 git clone https://github.com/Hiberius/whatsapp-receptionist.git
 cd whatsapp-receptionist
-cp .env.example .env.local
-npm ci
-npm run dev
+./scripts/setup.sh           # asks for your keys, installs the rest
+
+npx supabase login
+npx supabase link --project-ref <your project>   # asks for the database password
+npx supabase db push         # creates the tables
 ```
 
-Open <http://localhost:3000>.
-
-The marketing site, pricing, verticals, blog, help centre and legal pages render immediately with no
-credentials at all. To reach the dashboard you need a Supabase project (free tier is enough) — the
-rest of the integrations are optional and feature-gated: without an Anthropic key the AI simply does
-not reply, without Resend the mailer logs instead of sending, and so on. Nothing throws because a
-key is missing.
-
-`./scripts/setup.sh` walks through the variables interactively. The full reference is in
-[`.env.example`](.env.example), documented inline.
-
-For production, see [`docs/deployment.md`](docs/deployment.md).
-
----
-
-## Features
-
-|     |     |
-|-----|-----|
-| **WhatsApp + voice** | Text and voice notes through the 360dialog Business API (an official Meta BSP) plus ElevenLabs speech-to-text. No Baileys, no scraped clients. |
-| **Real bookings** | Google Calendar OAuth, availability from real business hours and services, database-level protection against double-booking, confirmations and reminders. |
-| **Human escalation** | Guardrails on sensitive topics, explicit handoff requests, operator notification, and an acknowledgement to the customer so silence is never the answer. |
-| **Editable AI persona** | Each tenant can rewrite the assistant's personality. Safety and output rules are composed around it and cannot be overridden. |
-| **Knowledge base with RAG** | pgvector semantic retrieval over documents the tenant uploads — prices, cancellation policy, directions, FAQs. |
-| **GDPR-native** | Art. 15 export and Art. 17 deletion endpoints, audit logging, automatic PII redaction in logs, EU hosting, and a retention job that enforces the published policy. |
-| **Stripe + Italian SDI** | Subscriptions and Customer Portal, plus electronic invoicing for Italian B2B through Fatture in Cloud. |
-| **Multi-tenant by construction** | Row Level Security on all 22 tables, per-tenant WhatsApp credentials, tenant-scoped everything. |
-
----
-
-## Tech stack
-
-| Layer | Choice | Why |
-|---|---|---|
-| Framework | **Next.js 15.5** App Router | Server Components, Route Handlers, middleware |
-| Runtime | **React 19** + Node 22 | Async server components, concurrent rendering |
-| Language | **TypeScript 5.9 strict** | `exactOptionalPropertyTypes`, `noUncheckedIndexedAccess`, no `any` in `src/` |
-| Database | **Supabase Postgres (EU)** | Managed Postgres, RLS native, pgvector. Migrations are hand-written SQL — deliberately, so the policies are readable. |
-| Auth | **Supabase Auth** | httpOnly + secure + sameSite cookies, SSR-aware session |
-| AI | **Anthropic Claude** | Model IDs are configuration (`ANTHROPIC_MODEL_PRIMARY` / `_FAST`), not hardcoded |
-| Voice | **ElevenLabs** | Italian speech-to-text quality |
-| Messaging | **360dialog Business API** | Official Meta BSP (`waba-v2.360dialog.io`) |
-| Calendar | **Google Calendar OAuth** | Encrypted token storage, conflict detection |
-| Billing | **Stripe** + **Fatture in Cloud** | Subscriptions, Customer Portal, Italian SDI invoicing |
-| Rate limit | **Upstash Redis (EU)** | Named policies per endpoint |
-| Logging | **Pino** | Structured JSON with automatic PII redaction |
-| Testing | **Vitest 4** + **Playwright** | 544 unit/integration + 56 E2E |
-| Tooling | **ESLint 9 flat** + **Prettier 3** + **Husky** | Pre-commit lint-staged, gitleaks in CI |
-
----
-
-## Architecture
-
-```
-src/
-├── app/
-│   ├── (admin)/              super-admin cross-tenant panel
-│   ├── (auth)/               login, register
-│   ├── (dashboard)/          tenant dashboard — auth guard lives in the layout
-│   ├── auth/callback/        magic-link landing, with open-redirect validation
-│   ├── api/                  41 route handlers
-│   ├── legal/                privacy, terms, DPA, cookie, security
-│   ├── verticali/            marketing pages per vertical
-│   └── page.tsx              landing
-├── components/
-│   ├── marketing/            Hero, Features, Verticals, Pricing, CTA
-│   ├── dashboard/            shell, operator reply, knowledge documents
-│   ├── settings/             WhatsApp connection, business hours, services, AI persona
-│   └── forms/                useApiForm + FormFeedback, shared by every form
-├── lib/
-│   ├── api/                  jsonHandler, body parsing
-│   ├── auth/                 session, guards, cookies, safe redirect
-│   ├── health/               dependency probes, shared by /status and /api/health/deep
-│   ├── http/                 fetchWithTimeout
-│   ├── logging/              Pino with PII redaction
-│   ├── rate-limit/           Upstash policies
-│   ├── security/             CSP nonce, timing-safe comparisons, internal job auth
-│   └── supabase/             server + admin clients
-├── server/                   business logic — never imported by client components
-│   ├── ai/                   adapter, intent router, booking extractor, prompt composition
-│   ├── appointments/         booking, reminders
-│   ├── billing/              Stripe + Fatture in Cloud
-│   ├── conversations/        inbox, operator messages, escalation
-│   ├── gdpr/                 Art. 15 export, Art. 17 delete, retention
-│   ├── monitoring/           health watchdog
-│   ├── notifications/        mailer + templates
-│   └── whatsapp/             service, repository, outbox, provisioning, voice pipeline
-└── middleware.ts             CSP nonce + COEP/COOP/CORP
-
-supabase/migrations/          22 tables, RLS on every one
-tests/                        544 unit + integration tests
-e2e/                          56 Playwright tests
-```
-
----
-
-## GDPR & security
-
-Built for the European market, and the defaults reflect it.
-
-- **Row Level Security on all 22 tables**, verified by `npm run db:lint`, which derives the table list from the migrations themselves rather than a hand-maintained allowlist
-- **Webhook signature verification** with timing-safe comparison (Stripe over the raw body, WhatsApp shared secret)
-- **Credentials encrypted at rest** with AES-256-GCM — OAuth tokens and per-tenant WhatsApp API keys
-- **CSP nonce per request**, HSTS, COEP, COOP, CORP, `X-Frame-Options: DENY`
-- **Automatic PII redaction** in logs: email, phone, fiscal code, VAT number, IBAN, tokens
-- **Rate limiting** with named policies per endpoint
-- **GDPR Art. 15 export and Art. 17 deletion** with audit logging
-- **Data retention** enforced daily against the thresholds the privacy policy publishes
-- **Zero vulnerabilities in production dependencies**, enforced by a CI gate. One dev-only advisory is knowingly accepted, with its reopening condition written down in [`docs/SECURITY-AUDIT-NOTES.md`](docs/SECURITY-AUDIT-NOTES.md)
-
-**Known limitation, stated plainly:** server modules use the service-role client, which bypasses
-RLS. Isolation currently rests on hand-written `tenant_id` filters, now covered by regression tests
-that fail when a filter is removed — but the policies themselves are never exercised at runtime.
-Proving isolation against a real Postgres in CI is the top priority for v0.3.
-
----
-
-## Quality gate
+Set `AI_AUTOREPLY_ENABLED="true"` in `.env.local`, then start the app and the demo in two terminals:
 
 ```bash
-npm run verify   # typecheck + lint + 544 tests + RLS coverage
-npm run build    # production build
-npm run test:e2e # 56 Playwright tests, no credentials required
+npm run dev                  # http://localhost:3000
+npm run demo                 # seven customers write to a made-up practice
 ```
 
-CI runs six jobs on every pull request: **verify**, **coverage**, **production build**,
-**E2E**, **secret scan (gitleaks)** and **production dependency audit**. The secret scan and the
-audit are blocking — a gate that cannot fail is not a gate.
+The demo prints a link that signs you in. Its replies come from the real engine: Opus 5.6 if you have set a Claude key, fixed rules if you have not.
 
-A note on the build: `npm run verify` does **not** include it, and `next build` catches things
-`tsc --noEmit` cannot, such as invalid exports from a `route.ts`. Run both.
+When you want it on a real number, [Going live](docs/DEPLOYMENT.md) covers Supabase, 360dialog, and running it on Vercel or with Docker.
 
----
+## How it works
 
-## Screenshots
-
-| | |
-|---|---|
-| Pricing | <img src="docs/screenshots/pricing-1280.png" alt="Pricing page" width="100%" /> |
-| Vertical (dental) | <img src="docs/screenshots/dental-1280.png" alt="Dental vertical page" width="100%" /> |
-| Service status | <img src="docs/screenshots/status-1280.png" alt="Status page with live dependency probes" width="100%" /> |
-| Landing (mobile) | <img src="docs/screenshots/landing-mobile.png" alt="Landing page on mobile" width="45%" /> |
-
-The status page runs real probes against Supabase, Upstash, Stripe and Anthropic at request time. It
-deliberately publishes no historical uptime percentage, because nothing measures one yet.
-
-Authenticated screens are not shown here: capturing them would need a tenant with real
-conversations, and filling them with invented data is exactly what this project spent a release
-removing.
-
----
-
-## A note on branding
-
-The repository is the generic **WhatsApp Receptionist**. The application still ships with the
-**Ambrogio.ai** brand — copy, logo and Italian marketing pages — because that is the product it was
-extracted from. Everything user-facing is yours to replace: strings live in the marketing components
-and `NEXT_PUBLIC_APP_NAME`, and the design tokens are in `src/styles/tokens.css`.
-
-The interface language is Italian. English translation is not done.
-
----
-
-## Is this for you?
-
-**A good fit if** you want to self-host an AI receptionist, you are building a booking SaaS and want
-a multi-tenant foundation with RLS and Stripe already wired, or you are looking for a substantial
-real-world Next.js 15 + Supabase codebase to learn from.
-
-**A poor fit if** you want something that works out of the box without configuring WhatsApp
-Business, if you need a language other than Italian today, or if you need cross-tenant
-administration — that panel is not wired.
-
----
-
-## Why this exists
-
-There are AI chatbots and there are booking systems. Nothing combined them with European GDPR rigour
-and Italian B2B fiscal compliance. This started as a real deployment for a clinic and became the
-thing that was missing.
-
-Version 0.2 was rebuilt with **Claude Opus 5 in ultracode mode** — Anthropic's multi-agent
-orchestration. An eight-dimension audit where every auditor was followed by an adversarial verifier
-instructed to refute its findings, then parallel implementation workflows. Roughly a third of the
-initial findings were refuted or downgraded once a second agent tried to disprove them by reading
-the actual files, which is precisely how single-pass AI review fails. The gravest findings were
-still verified by hand before anything changed.
-
-What that process found, and what it deliberately left alone, is published in full:
-[`docs/audit/2026-07-27-audit-prodotto.md`](docs/audit/2026-07-27-audit-prodotto.md).
-
-If you fork it commercially that is entirely fine — MIT means MIT. Just don't claim you wrote it
-from scratch.
-
----
-
-## Roadmap
-
-Next up, in priority order:
-
-1. **Tenant isolation proven against a real database** — seed two tenants in CI and assert A cannot read B through the RLS policies themselves
-2. **Sentry** with source maps and release tracking
-3. **Resource and team entities** — a practice with two chairs cannot be modelled today, and one tenant means one user forever
-4. **AI generation moved out of the webhook** into a dedicated outbox job
-5. **Prompt caching** and a per-tenant AI cost ceiling
-6. **Cross-tenant admin panel** on a tested service
-7. **Prompt injection defences** and a much larger AI evaluation set
-
-Full list, including longer-term bets: [`docs/ROADMAP.md`](docs/ROADMAP.md).
-
----
-
-## The skill behind it
-
-The reasoning in this codebase is packaged as an Agent Skill, so you can apply it on any
-stack rather than adopting this one:
-
-**[whatsapp-receptionist-builder](https://github.com/Hiberius/whatsapp-receptionist-builder)**
-— the webhook signature over the raw body, the 24-hour customer service window,
-idempotency against Meta retries, and double-booking prevention at the database. Plus
-offline tools for the two things you cannot test without a phone number.
-
-```
-npx skills add Hiberius/whatsapp-receptionist-builder
+```mermaid
+flowchart LR
+    A[WhatsApp] --> B{Fixed rules}
+    B -- emergency --> P[A person]
+    B --> C[Haiku 5.5<br/>what do they want?]
+    C -- an appointment --> D[Booking code<br/>real free times]
+    C -- a question --> E[Opus 5.6<br/>your settings and notes]
+    C -- a person --> P
+    D --> F[Reply]
+    E --> F
 ```
 
-It is one of [ten](https://github.com/Hiberius/hiberius-skills) built the same way.
+It is one Next.js app and one Postgres database on Supabase, in TypeScript. Messages travel through the official WhatsApp Business API with [360dialog](https://360dialog.com), voice notes through ElevenLabs, appointments through Google Calendar, payments through Stripe. Everything but the database is optional while you try it.
+
+If Claude is slow or down, the customer still gets an answer, written by rules from your settings.
+
+[ARCHITECTURE.md](docs/ARCHITECTURE.md) follows a message from the webhook to the reply. There are also pages on the [database](docs/DATABASE.md) and the [API](docs/API.md).
+
+## Compared with n8n and Meta Business Agent
+
+| | WhatsApp Receptionist | An n8n workflow | Meta Business Agent |
+| --- | --- | --- | --- |
+| What it is | An app you run | A flow you draw | A feature of WhatsApp Business |
+| Appointments | Built in | You build them | [With a calendar connected](https://faq.whatsapp.com/1474886260686868) |
+| It runs | On your server | On your n8n, or on theirs | At Meta |
+| You can change | Everything, it is your code | The flow | The settings Meta gives you |
+| Cost of the AI | About 1 US cent a reply, our estimate | Depends on the model | [About 4 to 5 US cents a message](https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing) on the API, Meta's estimate |
+| License | MIT | [Fair-code](https://docs.n8n.io/n8n-community-license/sustainable-use-license) | Closed |
+
+Take Meta's if you have one shop and want something today. Take n8n if you already live in it and the bot is one step of a longer flow. Take this one if you want to own the rules and the data, or if you are building it for clients.
+
+## What it costs to run
+
+The software is free. The largest fixed cost is usually the WhatsApp number, from [€49 a month](https://360dialog.com/pricing) with 360dialog. Claude adds about one US cent for each reply. Meta gives you 1,000 replies a month for each number and charges for the ones after that, since October 2026. The [deployment guide](docs/DEPLOYMENT.md#what-you-need) has the whole list.
+
+## What is missing
+
+There is one calendar for each business, so three dentists with three agendas do not fit yet. It speaks English and Italian. It does not answer the phone, and it is not on Instagram or Telegram. You cannot invite a colleague from the app.
+
+We tested this version against a local database and a stand-in for WhatsApp, without live calls to Claude, 360dialog, Google or Stripe. [What works, and what does not yet](docs/PROJECT-STATUS.md) says how each part was checked.
+
+## Questions
+
+### Is there an open-source WhatsApp bot that books appointments?
+
+This one. It is MIT, so you can use it, change it and offer it to your clients.
+
+### Are WhatsApp bots allowed?
+
+Through the official Business API, yes, and this uses nothing else. Since January 2026 Meta bars general-purpose assistants from it. A business answering its own customers [is not what that rule is about](docs/FAQ.md#are-whatsapp-bots-allowed).
+
+### Can it invent a price?
+
+When the model writes an amount of money that is not in your settings or notes, code throws the answer away and sends your price list instead. Free times are computed, never written by a model. It can still get other things wrong, so read the conversations of the first weeks.
+
+### Does it work without AI?
+
+Yes, with fixed rules. It still books and answers about prices and hours, and understands fewer ways of asking.
+
+More in the [FAQ](docs/FAQ.md): your current number, GDPR, emergencies, other models, other languages.
+
+## Work with us
+
+<a href="https://generationl.agency/get-a-proposal?utm_source=github&utm_campaign=whatsapp-receptionist"><img src="docs/media/work-with-us.webp" width="100%" alt="You do not have to install it yourself. We set it up on your number, connect it to the tools you use, or build you something new. Generation L, christian@generationl.agency"></a>
+
+We are Generation L. This repository is a fair sample of how we work: we build things, and we tell you what does not work yet. We take on:
+
+| What | In practice |
+| --- | --- |
+| **This receptionist, for you** | On your number, with your calendar, your prices and your tone |
+| **Code** | Websites, internal tools, CRMs, automations, AI that does a job |
+| **Lead generation** | Campaigns, forms, checks and delivery, paid per lead or per booking |
+| **Paid media** | Meta and Google accounts, run by us and checked every hour |
+| **Design** | Brand, interface, motion |
+| **Information security** | Reviews and hardening of sites, forms and APIs |
+
+Tell us what you need in two lines: [christian@generationl.agency](mailto:christian@generationl.agency?subject=WhatsApp%20Receptionist), or [ask for a proposal](https://generationl.agency/get-a-proposal?utm_source=github&utm_campaign=whatsapp-receptionist). Christian answers.
+
+You can see how we made our own site and film in [generation-l-making-of](https://github.com/Hiberius/generation-l-making-of).
 
 ## Contributing
 
-Pull requests welcome — see [`CONTRIBUTING.md`](CONTRIBUTING.md).
+Bug reports, languages and code are welcome: [CONTRIBUTING.md](CONTRIBUTING.md) has what you need. For security problems, [write to us](SECURITY.md) first.
 
-The repository is primed for [Claude Code](https://claude.com/claude-code): `CLAUDE.md` and
-`AGENTS.md` carry the project's conventions, so an agent opening this repo starts with the right
-context.
+Thanks to [Murata](https://github.com/murantsu), who proved on a real Postgres that two businesses cannot read each other's data, and found two bugs in our migrations on the way ([#11](https://github.com/Hiberius/whatsapp-receptionist/pull/11)).
 
-Two house rules worth knowing before you open a PR:
+Building your own instead? What we learned is also a skill for coding agents:
 
-1. **Run `npm run verify` and `npm run build`.** Verify does not include the build.
-2. **Don't add a claim the code cannot back.** If a number appears in the README or the UI, it must be reproducible. This project removed an entire layer of invented metrics in 0.2.0 and would rather not grow another.
+```bash
+npx skills add Hiberius/whatsapp-receptionist-builder
+```
 
----
+If this is useful to you, a star helps other people find it.
 
 ## License
 
-MIT © [Christian Calabrò](https://github.com/Hiberius) — see [`LICENSE`](LICENSE).
-
----
-
-<div align="center">
-
-Made in Italy by Christian Calabrò ([@Hiberius](https://github.com/Hiberius))
-
-If it saved you time, [star the repo](https://github.com/Hiberius/whatsapp-receptionist).
-
-</div>
+[MIT](LICENSE). Made by [Generation L](https://generationl.agency/?utm_source=github&utm_campaign=whatsapp-receptionist). Not affiliated with WhatsApp, Meta or Anthropic.

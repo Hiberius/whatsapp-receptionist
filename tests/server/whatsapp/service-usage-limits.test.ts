@@ -1,8 +1,9 @@
-// Test mirati per WhatsAppWebhookService non coperti in webhook-service.test.ts:
-// usageLimits hook (registerInboundConversation), status delivery events,
-// payload vuoto. Usa fake repository minimal che soddisfa l'interfaccia.
+// What webhook-service.test.ts leaves out: counting conversations, delivery
+// statuses and empty payloads.
 
 import { describe, expect, it, vi } from 'vitest';
+
+import { conversationReplyState } from '../../helpers/conversation-reply-state';
 
 import {
   WhatsAppWebhookService,
@@ -10,6 +11,7 @@ import {
 } from '@/server/whatsapp/service';
 import type { UsageLimitsService } from '@/server/usage/limits';
 import type {
+  ConversationReplyState,
   EnqueueOutboundMessageInput,
   EnqueueOutboundMessageResult,
   EnqueueVoiceProcessingJobInput,
@@ -37,7 +39,7 @@ const ctx: ProcessWhatsAppWebhookContext = {
 
 describe('WhatsAppWebhookService.processPayload (edge cases)', () => {
   it('rejects payload that produces zero processable events', async () => {
-    // Arrange: payload Zod-valido ma con entry vuoto -> nessun evento estraibile
+    // Arrange: a valid payload with an empty `entry`, so there is no event in it
     const repo = new MinimalRepo();
     const service = new WhatsAppWebhookService(repo);
     const emptyPayload = WhatsAppWebhookPayloadSchema.parse({
@@ -54,7 +56,7 @@ describe('WhatsAppWebhookService.processPayload (edge cases)', () => {
   it('marks unresolved tenant when phone_number_id has no integration', async () => {
     // Arrange
     const repo = new MinimalRepo();
-    // tenants vuoto: nessuna risoluzione
+    // No business has this number.
     const service = new WhatsAppWebhookService(repo);
 
     // Act
@@ -94,10 +96,9 @@ describe('WhatsAppWebhookService.processPayload (usageLimits hook)', () => {
     const usageLimits = {
       registerInboundConversation: vi.fn(async () => ({ counted: true })),
     } satisfies Pick<UsageLimitsService, 'registerInboundConversation'>;
-    // Il service utilizza solo registerInboundConversation: castiamo con
-    // helper tipato per evitare `any`.
+    // The service calls one method of this dependency.
     const service = new WhatsAppWebhookService(repo, {
-      // eslint-disable-next-line no-restricted-syntax -- fake con sola superficie usata dal service
+      // eslint-disable-next-line no-restricted-syntax -- only the method in use is faked
       usageLimits: usageLimits as unknown as UsageLimitsService,
     });
 
@@ -107,8 +108,8 @@ describe('WhatsAppWebhookService.processPayload (usageLimits hook)', () => {
     // Assert
     expect(usageLimits.registerInboundConversation).toHaveBeenCalledWith({
       tenantId: 'tenant_1',
-      customerIdentifier: '393331112233',
-      channel: 'whatsapp',
+      conversationId: 'conv:tenant_1:393331112233',
+      messageId: 'msg_message:wamid.usage',
       now: expect.any(Date),
     });
   });
@@ -128,7 +129,7 @@ describe('WhatsAppWebhookService.processPayload (usageLimits hook)', () => {
     // Act
     await service.processPayload(textPayload('wamid.dup'), ctx);
 
-    // Assert: con created=false (duplicato a livello messages) il service salta usage hook
+    // Assert: the message was already there, so it is not counted twice
     expect(usageLimits.registerInboundConversation).not.toHaveBeenCalled();
   });
 });
@@ -197,6 +198,7 @@ function statusPayload(messageId: string, status: WhatsAppMessageStatus) {
 }
 
 class MinimalRepo implements WhatsAppWebhookRepository {
+  replyState: ConversationReplyState = conversationReplyState();
   readonly tenants = new Map<string, TenantResolution>();
   readonly preInsertedExternalIds = new Set<string>();
   readonly failedEvents: Array<{
@@ -243,7 +245,7 @@ class MinimalRepo implements WhatsAppWebhookRepository {
     input: InsertInboundMessageInput,
   ): Promise<InsertInboundMessageResult> {
     if (this.preInsertedExternalIds.has(input.externalId)) {
-      return { messageId: null, created: false };
+      return { messageId: `msg_${input.externalId}`, created: false };
     }
 
     return { messageId: `msg_${input.externalId}`, created: true };
@@ -251,9 +253,13 @@ class MinimalRepo implements WhatsAppWebhookRepository {
 
   async updateInboundMessageAnalysis(_input: UpdateInboundMessageAnalysisInput): Promise<void> {}
 
+  async getConversationReplyState(): Promise<ConversationReplyState> {
+    return this.replyState;
+  }
+
   async getTenantMessagingConfig(_tenantId: string): Promise<TenantMessagingConfig> {
     return {
-      assistantName: 'Ambrogio',
+      assistantName: 'Ava',
       aiDisclosureEnabled: false,
       autoReplyEnabled: false,
       defaultLocale: 'it-IT',
@@ -271,10 +277,14 @@ class MinimalRepo implements WhatsAppWebhookRepository {
   async upsertCustomerOptOut(): Promise<void> {}
 
   async insertOutboundMessage(
-    _input: InsertOutboundMessageInput,
+    input: InsertOutboundMessageInput,
   ): Promise<InsertOutboundMessageResult> {
     this.outboundCounter += 1;
-    return { messageId: `out_${this.outboundCounter}`, created: true };
+    return {
+      messageId: `out_${this.outboundCounter}`,
+      created: true,
+      content: input.content,
+    };
   }
 
   async enqueueOutboundMessage(

@@ -1,4 +1,5 @@
 import { AppError } from '@/lib/errors/app-error';
+import { DEFAULT_ASSISTANT_NAME, DEFAULT_LOCALE } from '@/lib/i18n/language';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import type { WhatsAppProvider } from '@/server/whatsapp/webhook-events';
 
@@ -46,7 +47,8 @@ export type InsertInboundMessageInput = {
 };
 
 export type InsertInboundMessageResult = {
-  messageId: string | null;
+  messageId: string;
+  /** `false` when an earlier attempt saved it: what comes next may still be missing. */
   created: boolean;
 };
 
@@ -55,6 +57,13 @@ export type TenantMessagingConfig = {
   aiDisclosureEnabled: boolean;
   autoReplyEnabled: boolean;
   defaultLocale: string;
+};
+
+export type ConversationReplyState = {
+  status: 'active' | 'escalated' | 'closed' | 'spam';
+  aiEnabled: boolean;
+  customerName: string | null;
+  lastAiReplyAt: Date | null;
 };
 
 export type UpdateInboundMessageAnalysisInput = {
@@ -77,8 +86,10 @@ export type InsertOutboundMessageInput = {
 };
 
 export type InsertOutboundMessageResult = {
-  messageId: string | null;
+  messageId: string;
   created: boolean;
+  /** The text that is saved. After a failed attempt it can differ from the new one. */
+  content: string;
 };
 
 export type EnqueueOutboundMessageInput = {
@@ -129,6 +140,10 @@ export interface WhatsAppWebhookRepository {
   upsertConversation(input: UpsertConversationInput): Promise<UpsertConversationResult>;
   insertInboundMessage(input: InsertInboundMessageInput): Promise<InsertInboundMessageResult>;
   updateInboundMessageAnalysis(input: UpdateInboundMessageAnalysisInput): Promise<void>;
+  getConversationReplyState(input: {
+    tenantId: string;
+    conversationId: string;
+  }): Promise<ConversationReplyState>;
   getTenantMessagingConfig(tenantId: string): Promise<TenantMessagingConfig>;
   isCustomerOptedOut(input: {
     tenantId: string;
@@ -309,7 +324,7 @@ export class SupabaseWhatsAppWebhookRepository implements WhatsAppWebhookReposit
   async upsertConversation(input: UpsertConversationInput): Promise<UpsertConversationResult> {
     const existing = await this.supabase
       .from('conversations')
-      .select('id, metadata')
+      .select('id, status, metadata')
       .eq('tenant_id', input.tenantId)
       .eq('channel', input.channel)
       .eq('customer_identifier', input.customerIdentifier)
@@ -327,10 +342,13 @@ export class SupabaseWhatsAppWebhookRepository implements WhatsAppWebhookReposit
       const { data, error } = await this.supabase
         .from('conversations')
         .update({
-          customer_name: input.customerName,
+          // A message without a profile name must not erase the one we have.
+          ...(input.customerName ? { customer_name: input.customerName } : {}),
           last_message_at: input.lastMessageAt.toISOString(),
           metadata,
-          status: 'active',
+          // Writing again reopens a closed conversation. It must not take an
+          // escalated one back from the person handling it, or unmark spam.
+          ...(existing.data.status === 'closed' ? { status: 'active' } : {}),
         })
         .eq('id', existing.data.id)
         .eq('tenant_id', input.tenantId)
@@ -396,10 +414,31 @@ export class SupabaseWhatsAppWebhookRepository implements WhatsAppWebhookReposit
       throw toRepositoryError('Failed to insert inbound WhatsApp message', error);
     }
 
-    return {
-      messageId: (data?.id as string | undefined) ?? null,
-      created: Boolean(data?.id),
-    };
+    if (data) {
+      return { messageId: data.id as string, created: true };
+    }
+
+    const { id } = await this.readMessageByExternalId(input);
+
+    return { messageId: id, created: false };
+  }
+
+  private async readMessageByExternalId(input: {
+    tenantId: string;
+    externalId: string;
+  }): Promise<{ id: string; content: string | null }> {
+    const { data, error } = await this.supabase
+      .from('messages')
+      .select('id, content')
+      .eq('tenant_id', input.tenantId)
+      .eq('external_id', input.externalId)
+      .single();
+
+    if (error) {
+      throw toRepositoryError('Failed to read the message saved before', error);
+    }
+
+    return data as { id: string; content: string | null };
   }
 
   async updateInboundMessageAnalysis(input: UpdateInboundMessageAnalysisInput): Promise<void> {
@@ -421,6 +460,48 @@ export class SupabaseWhatsAppWebhookRepository implements WhatsAppWebhookReposit
     }
   }
 
+  async getConversationReplyState(input: {
+    tenantId: string;
+    conversationId: string;
+  }): Promise<ConversationReplyState> {
+    const [conversation, lastAiMessage] = await Promise.all([
+      this.supabase
+        .from('conversations')
+        .select('status, ai_enabled, customer_name')
+        .eq('tenant_id', input.tenantId)
+        .eq('id', input.conversationId)
+        .maybeSingle(),
+      this.supabase
+        .from('messages')
+        .select('created_at')
+        .eq('tenant_id', input.tenantId)
+        .eq('conversation_id', input.conversationId)
+        .eq('sender_type', 'ai')
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+    ]);
+    const error = conversation.error ?? lastAiMessage.error;
+
+    if (error) {
+      throw toRepositoryError('Failed to read conversation reply state', error);
+    }
+
+    const row = conversation.data as {
+      status: ConversationReplyState['status'];
+      ai_enabled: boolean;
+      customer_name: string | null;
+    } | null;
+    const lastAiReplyAt = (lastAiMessage.data as { created_at: string } | null)?.created_at;
+
+    return {
+      status: row?.status ?? 'active',
+      aiEnabled: row?.ai_enabled ?? true,
+      customerName: row?.customer_name ?? null,
+      lastAiReplyAt: lastAiReplyAt ? new Date(lastAiReplyAt) : null,
+    };
+  }
+
   async getTenantMessagingConfig(tenantId: string): Promise<TenantMessagingConfig> {
     const { data, error } = await this.supabase
       .from('tenant_config')
@@ -433,10 +514,10 @@ export class SupabaseWhatsAppWebhookRepository implements WhatsAppWebhookReposit
     }
 
     return {
-      assistantName: (data?.assistant_name as string | undefined) ?? 'Ambrogio',
+      assistantName: (data?.assistant_name as string | undefined) ?? DEFAULT_ASSISTANT_NAME,
       aiDisclosureEnabled: (data?.ai_disclosure_enabled as boolean | undefined) ?? true,
       autoReplyEnabled: (data?.auto_reply_enabled as boolean | undefined) ?? false,
-      defaultLocale: (data?.default_locale as string | undefined) ?? 'it-IT',
+      defaultLocale: (data?.default_locale as string | undefined) ?? DEFAULT_LOCALE,
     };
   }
 
@@ -510,9 +591,16 @@ export class SupabaseWhatsAppWebhookRepository implements WhatsAppWebhookReposit
       throw toRepositoryError('Failed to insert outbound WhatsApp message', error);
     }
 
+    if (data) {
+      return { messageId: data.id as string, created: true, content: input.content };
+    }
+
+    const existing = await this.readMessageByExternalId(input);
+
     return {
-      messageId: (data?.id as string | undefined) ?? null,
-      created: Boolean(data?.id),
+      messageId: existing.id,
+      created: false,
+      content: existing.content ?? input.content,
     };
   }
 

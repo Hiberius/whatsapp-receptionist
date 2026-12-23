@@ -5,6 +5,7 @@ import { jsonHandler } from '@/lib/api/json';
 import { AppError } from '@/lib/errors/app-error';
 import { assertInternalJobAuth } from '@/lib/security/internal-job-auth';
 import { createWhatsAppVoicePipelineWorker } from '@/server/whatsapp/voice-pipeline';
+import { sendRepliesSoon } from '@/server/whatsapp/work-soon';
 
 export const runtime = 'nodejs';
 
@@ -19,10 +20,16 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     const body = ProcessVoiceJobsBodySchema.parse(await readOptionalJson(request));
     const worker = createWhatsAppVoicePipelineWorker();
 
-    return worker.processReadyJobs({
+    const result = await worker.processReadyJobs({
       ...(body.limit !== undefined ? { limit: body.limit } : {}),
       lockId: context.requestId,
     });
+
+    if (result.completedJobs > 0) {
+      sendRepliesSoon();
+    }
+
+    return result;
   }, request);
 }
 
@@ -43,10 +50,7 @@ async function readOptionalJson(request: NextRequest): Promise<unknown> {
   }
 }
 
-/**
- * Vercel Cron invoca i job in `GET` e non può inviare header custom: senza
- * questo handler lo scheduler riceveva 405 e il job non girava mai.
- */
+/** Vercel Cron calls jobs with GET. */
 export async function GET(request: NextRequest): Promise<NextResponse> {
   return POST(request);
 }

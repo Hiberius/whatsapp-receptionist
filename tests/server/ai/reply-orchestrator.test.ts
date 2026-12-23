@@ -1,16 +1,18 @@
-// Test per ReplyOrchestrator: il flow happy path con classifier rule-based,
-// fallback su domain reply LLM, gestione errori (context provider e generator)
-// e disclosure AI opzionale. Tutto via DI con fake — nessuna chiamata di rete.
+// The orchestrator with fakes and no network: fixed rules, the reply written by
+// the model, what happens when something fails, and the AI disclosure.
 
 import { describe, expect, it, vi } from 'vitest';
 
 import { ReplyOrchestrator, type ReplyOrchestratorInput } from '@/server/ai/reply-orchestrator';
 import type { IntentClassification, IntentClassifier } from '@/server/ai/intent-router';
 import type { DomainReplyGenerator } from '@/server/ai/domain-reply';
-import type { AiContextProvider, AiRuntimeContext } from '@/server/ai/context';
+import {
+  emptyAiRuntimeContext,
+  type AiContextProvider,
+  type AiRuntimeContext,
+} from '@/server/ai/context';
 
-// Helper per istanziare un fake AiContextProvider con superficie minima
-// (la classe ha campi privati come repository/embeddingClient che non ci servono).
+// The class has private fields these tests do not need.
 function fakeContextProvider(load: AiContextProvider['load']): AiContextProvider {
   // eslint-disable-next-line no-restricted-syntax -- Test fixture, runtime validation not required
   return { load } as unknown as AiContextProvider;
@@ -18,7 +20,7 @@ function fakeContextProvider(load: AiContextProvider['load']): AiContextProvider
 
 const baseInput: ReplyOrchestratorInput = {
   text: 'Vorrei prenotare domani',
-  assistantName: 'Ambrogio',
+  assistantName: 'Ava',
   aiDisclosureEnabled: true,
   locale: 'it-IT',
 };
@@ -42,10 +44,10 @@ describe('ReplyOrchestrator.createReply (rule-based fallback)', () => {
     // Act
     const plan = await orchestrator.createReply(baseInput);
 
-    // Assert: classification e shouldReply attivi, disclosure presente
+    // Assert: classified, answered, with the disclosure
     expect(plan.shouldReply).toBe(true);
     expect(plan.classification.intent).toBe('booking_request');
-    expect(plan.replyText).toContain('sono Ambrogio');
+    expect(plan.replyText).toContain('sono Ava');
     expect(plan.replyText).toContain('prenotare');
     expect(plan.metadata).toMatchObject({
       aiEngine: { provider: 'rule_based' },
@@ -61,8 +63,8 @@ describe('ReplyOrchestrator.createReply (rule-based fallback)', () => {
     // Act
     const plan = await orchestrator.createReply({ ...baseInput, aiDisclosureEnabled: false });
 
-    // Assert: nessun prefix "Ciao, sono ..."
-    expect(plan.replyText).not.toContain('sono Ambrogio');
+    // Assert: no disclosure in front
+    expect(plan.replyText).not.toContain('sono Ava');
     expect(plan.replyText).toBeTruthy();
     expect(plan.shouldReply).toBe(true);
   });
@@ -87,14 +89,14 @@ describe('ReplyOrchestrator.createReply (rule-based fallback)', () => {
     const orchestrator = new ReplyOrchestrator(classifier);
     const inputNoLocale: ReplyOrchestratorInput = {
       text: 'ciao',
-      assistantName: 'Ambrogio',
+      assistantName: 'Ava',
       aiDisclosureEnabled: false,
     };
 
     // Act
     await orchestrator.createReply(inputNoLocale);
 
-    // Assert: l'oggetto passato non deve contenere la chiave `locale`.
+    // `locale` must not be there at all.
     expect(classifier.classify).toHaveBeenCalledTimes(1);
     const call = (classifier.classify as ReturnType<typeof vi.fn>).mock.calls[0]?.[0];
     expect(call).toEqual({ text: 'ciao' });
@@ -117,8 +119,8 @@ describe('ReplyOrchestrator.createReply (domain reply generator)', () => {
     // Act
     const plan = await orchestrator.createReply(baseInput);
 
-    // Assert: testo prodotto dal generator, con disclosure
-    expect(plan.replyText).toContain('sono Ambrogio');
+    // The text of the generator, after the disclosure.
+    expect(plan.replyText).toContain('sono Ava');
     expect(plan.replyText).toContain('martedi');
     expect(plan.metadata).toEqual({ aiEngine: { provider: 'anthropic' } });
     expect(generator.generate).toHaveBeenCalledTimes(1);
@@ -137,7 +139,7 @@ describe('ReplyOrchestrator.createReply (domain reply generator)', () => {
     // Act
     const plan = await orchestrator.createReply(baseInput);
 
-    // Assert: cadiamo sul rule-based body con fallback metadata
+    // The fixed reply, marked as a fallback.
     expect(plan.shouldReply).toBe(true);
     expect(plan.replyText).toContain('annullare');
     expect(plan.metadata).toEqual({
@@ -161,7 +163,7 @@ describe('ReplyOrchestrator.createReply (domain reply generator)', () => {
     // Act
     const plan = await orchestrator.createReply(baseInput);
 
-    // Assert: nessun disclosure su null
+    // Assert: no disclosure without a reply
     expect(plan.replyText).toBeNull();
     expect(plan.shouldReply).toBe(false);
   });
@@ -201,19 +203,19 @@ describe('ReplyOrchestrator.createReply (context provider)', () => {
       conversationId: 'conv_1',
     });
 
-    // Assert: context provider chiamato con i campi attesi
+    // Assert: the context was asked for with these fields
     expect(provider.load).toHaveBeenCalledWith({
       tenantId: 'tenant_1',
       conversationId: 'conv_1',
       query: baseInput.text,
     });
-    // Generator riceve il context
+    // The generator receives it.
     const generateCall = (generator.generate as ReturnType<typeof vi.fn>).mock.calls[0]?.[0];
     expect(generateCall).toMatchObject({ context: fakeContext });
   });
 
   it('skips context loading when tenantId or conversationId is missing', async () => {
-    // Arrange: solo tenantId, senza conversationId, il provider NON deve essere chiamato
+    // Without a conversation there is no context to load.
     const provider = fakeContextProvider(vi.fn());
     const generator: DomainReplyGenerator = {
       generate: vi.fn(async () => ({ shouldReply: true, replyText: 'r' })),
@@ -245,10 +247,67 @@ describe('ReplyOrchestrator.createReply (context provider)', () => {
       conversationId: 'conv_1',
     });
 
-    // Assert: il rule-based body parte e il metadata contiene il fallbackReason
+    // Assert: the fixed reply leaves, and the metadata says why
     expect(plan.shouldReply).toBe(true);
     expect(plan.replyText).toContain('orari');
     const metadata = plan.metadata as { aiContext: { fallbackReason: string } };
     expect(metadata.aiContext.fallbackReason).toBe('context_load_failed');
+  });
+});
+
+describe('ReplyOrchestrator.createReply (prices)', () => {
+  const context: AiRuntimeContext = {
+    ...emptyAiRuntimeContext({ fallbackReason: 'test' }),
+    business: {
+      name: 'Harbor Dental',
+      address: null,
+      timezone: 'America/New_York',
+      now: 'Monday, April 27, 2026 at 9:00 AM',
+      services: [{ name: 'Cleaning', durationMinutes: 45, price: '$80.00' }],
+      openingHours: [],
+    },
+  };
+  const usage = { provider: 'anthropic', feature: 'domain_reply', totalTokens: 900, costCents: 1 };
+
+  async function answerWith(replyText: string) {
+    const generator: DomainReplyGenerator = {
+      generate: async () => ({
+        shouldReply: true,
+        replyText,
+        handoffReason: 'Wants a quote for a crown',
+        metadata: { aiEngine: usage },
+      }),
+    };
+    const orchestrator = new ReplyOrchestrator(
+      fakeClassifier('other'),
+      generator,
+      fakeContextProvider(async () => context),
+    );
+
+    return orchestrator.createReply({
+      text: 'And how much for a crown?',
+      assistantName: 'Ava',
+      aiDisclosureEnabled: false,
+      tenantId: 'tenant_1',
+      conversationId: 'conversation_1',
+    });
+  }
+
+  it('sends an answer whose prices are in the settings', async () => {
+    const plan = await answerWith('A cleaning is $80. For a crown I will ask the dentist.');
+
+    expect(plan.replyText).toBe('A cleaning is $80. For a crown I will ask the dentist.');
+  });
+
+  it('throws away an answer with a price nobody set, and sends the real ones', async () => {
+    const plan = await answerWith('A crown is usually around $900.');
+
+    expect(plan.replyText).not.toContain('900');
+    expect(plan.replyText).toContain('$80.00');
+    // The call was made and paid for, and it asked for a person.
+    expect(plan).toMatchObject({
+      handoffReason: 'Wants a quote for a crown',
+      metadata: { aiEngine: usage, discardedReply: 'price_not_in_settings' },
+    });
   });
 });

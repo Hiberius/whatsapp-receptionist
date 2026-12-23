@@ -12,7 +12,7 @@ import type { NextConfig } from 'next';
  *   cross-origin isolation primitives that we may want to vary by route
  *   (e.g. webhook bypass for CSP).
  *
- * Do NOT duplicate headers across both layers — middleware-level headers
+ * Do NOT duplicate headers across both layers: middleware-level headers
  * always win because they are written on the response object, but having
  * two sources of truth makes audits painful.
  */
@@ -61,7 +61,7 @@ const nextConfig: NextConfig = {
     ],
   },
   experimental: {
-    optimizePackageImports: ['@anthropic-ai/sdk', 'stripe', '@supabase/supabase-js'],
+    optimizePackageImports: ['stripe', '@supabase/supabase-js'],
   },
   async headers() {
     return [

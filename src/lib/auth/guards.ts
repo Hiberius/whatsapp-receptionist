@@ -9,25 +9,31 @@ import {
 import { isSuperAdmin } from '@/lib/auth/super-admin';
 
 /**
- * Guard pensati per Server Component (layout e pagine).
+ * Guards for layouts and pages.
  *
- * `requireSession` e `requireSuperAdmin` lanciano `AppError`: è il
- * comportamento corretto per un route handler, che lo traduce in 401/403 JSON.
- * In una pagina, però, un throw finisce sul boundary `error.tsx` e mostra una
- * schermata di errore a chi semplicemente non ha ancora fatto login. Qui
- * l'esito giusto è un redirect.
+ * `requireSession` and `requireSuperAdmin` throw, which is right in a route
+ * handler: it becomes a 401 or a 403. In a page the same throw would show an
+ * error screen to someone who only needs to sign in, so here we redirect.
  *
- * Nota: `redirect()` funziona lanciando `NEXT_REDIRECT`, quindi va invocata
- * fuori dal `try` — dentro un `catch` generico verrebbe intercettata da sé
- * stessa e il redirect non avverrebbe.
+ * `redirect()` works by throwing, so it must be called outside the `try`: a
+ * generic `catch` would swallow it.
  */
 export async function requireSessionOrRedirect(): Promise<AuthSession> {
   try {
     return await requireSession();
   } catch {
-    // Non distinguiamo "non autenticato" da "claim tenant assente": in
-    // entrambi i casi la sessione non è utilizzabile e il rimedio è il login.
-    redirect('/login');
+    // Signed in, but the business is not there yet: signing in again would only
+    // lead back here. Onboarding checks the sign-in on its own.
+    redirect((await isSignedIn()) ? '/onboarding' : '/login');
+  }
+}
+
+async function isSignedIn(): Promise<boolean> {
+  try {
+    await requireAuthenticatedUser();
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -41,8 +47,8 @@ export async function requireSuperAdminOrRedirect(): Promise<AuthenticatedUser> 
   }
 
   if (!isSuperAdmin(user)) {
-    // Chi è autenticato ma non è super-admin non deve nemmeno sapere che il
-    // pannello esiste: lo rimandiamo alla sua dashboard, non a una pagina 403.
+    // Someone who is signed in but not a super admin should not even learn
+    // that this panel exists.
     redirect('/dashboard');
   }
 

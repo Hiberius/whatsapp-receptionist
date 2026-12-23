@@ -1,7 +1,4 @@
-// Fatto da Claude Code il 27 aprile 2026.
-//
-// Client tipizzato per /api/usage/status. Schemi allineati a
-// `src/server/usage/limits.ts`.
+// Typed client for /api/usage/status. Schemas follow `src/server/usage/limits.ts`.
 
 import { z } from 'zod';
 

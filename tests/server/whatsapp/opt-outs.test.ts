@@ -96,7 +96,7 @@ describe('WhatsAppOptOutService', () => {
         userAgent: 'Vitest',
         metadata: {
           channel: 'whatsapp',
-          customerIdentifier: '393331112233',
+          customerMasked: '***2233',
           revoked: true,
           revokedAt: '2026-04-26T08:45:00.000Z',
           previousReason: 'keyword_stop',
@@ -113,7 +113,7 @@ describe('WhatsAppOptOutService', () => {
         userAgent: null,
         metadata: {
           channel: 'whatsapp',
-          customerIdentifier: '393331112233',
+          customerMasked: '***2233',
           revoked: false,
           revokedAt: '2026-04-26T08:45:00.000Z',
           previousReason: null,

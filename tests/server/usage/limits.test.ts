@@ -1,7 +1,4 @@
-// Fatto da Claude Code il 27 aprile 2026.
-//
-// Test per UsageLimitsService: snapshot, soft warning a 80%, hard block a
-// 100%, conversation counter mensile e voice limit.
+// The plan limits: the count, the warning at 80%, the stop at 100%, voice notes.
 
 import { describe, expect, it } from 'vitest';
 
@@ -158,25 +155,19 @@ describe('UsageLimitsService.checkAutoReplyAllowed', () => {
 });
 
 describe('UsageLimitsService.registerInboundConversation', () => {
-  it('counts conversation only the first time in the month', async () => {
+  it('counts a customer once a month, on their first message', async () => {
     const repository = new FakeUsageRepository({ plan: 'starter' });
     const service = new UsageLimitsService(repository, DEFAULT_USAGE_LIMITS_CONFIG);
+    const register = (messageId: string) =>
+      service.registerInboundConversation({
+        tenantId: TENANT_ID,
+        conversationId: 'conversation_1',
+        messageId,
+        now: new Date('2026-04-10T12:00:00.000Z'),
+      });
 
-    const first = await service.registerInboundConversation({
-      tenantId: TENANT_ID,
-      customerIdentifier: '393331112233',
-      channel: 'whatsapp',
-      now: new Date('2026-04-10T12:00:00.000Z'),
-    });
-    const second = await service.registerInboundConversation({
-      tenantId: TENANT_ID,
-      customerIdentifier: '393331112233',
-      channel: 'whatsapp',
-      now: new Date('2026-04-20T12:00:00.000Z'),
-    });
-
-    expect(first).toEqual({ counted: true });
-    expect(second).toEqual({ counted: false });
+    expect(await register('message_1')).toEqual({ counted: true });
+    expect(await register('message_2')).toEqual({ counted: false });
     expect(repository.incrementCalls).toEqual([
       expect.objectContaining({
         tenantId: TENANT_ID,
@@ -225,14 +216,8 @@ function makeService(input?: {
 }
 
 class FakeUsageRepository implements UsageLimitsRepository {
-  incrementCalls: Array<Parameters<UsageLimitsRepository['incrementUsage']>[0]> = [];
-  private readonly conversationKeys = new Set<string>();
-  private lastConversationCheck: {
-    tenantId: string;
-    customerIdentifier: string;
-    channel: 'whatsapp';
-    metricMonth: string;
-  } | null = null;
+  private readonly inboundMessages: string[] = [];
+  readonly incrementCalls: Array<Parameters<UsageLimitsRepository['incrementUsage']>[0]> = [];
 
   constructor(
     private readonly state: {
@@ -270,38 +255,14 @@ class FakeUsageRepository implements UsageLimitsRepository {
     };
   }
 
-  async hasConversationInMonth(input: {
-    tenantId: string;
-    customerIdentifier: string;
-    channel: 'whatsapp';
-    metricMonth: string;
-  }): Promise<boolean> {
-    this.lastConversationCheck = input;
-    return this.conversationKeys.has(this.buildKey(input));
+  async hasOtherInboundMessage({ messageId }: { messageId: string }): Promise<boolean> {
+    this.inboundMessages.push(messageId);
+    return this.inboundMessages.some((id) => id !== messageId);
   }
 
   async incrementUsage(
     input: Parameters<UsageLimitsRepository['incrementUsage']>[0],
   ): Promise<void> {
     this.incrementCalls.push(input);
-
-    if (
-      input.conversationsDelta &&
-      input.conversationsDelta > 0 &&
-      this.lastConversationCheck &&
-      this.lastConversationCheck.tenantId === input.tenantId &&
-      this.lastConversationCheck.metricMonth === input.metricMonth
-    ) {
-      this.conversationKeys.add(this.buildKey(this.lastConversationCheck));
-    }
-  }
-
-  private buildKey(input: {
-    tenantId: string;
-    customerIdentifier: string;
-    channel: 'whatsapp';
-    metricMonth: string;
-  }): string {
-    return `${input.tenantId}:${input.channel}:${input.customerIdentifier}:${input.metricMonth}`;
   }
 }

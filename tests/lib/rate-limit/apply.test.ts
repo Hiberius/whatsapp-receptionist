@@ -17,7 +17,7 @@ describe('applyRateLimit', () => {
   });
 
   it('allows up to `limit` requests for a given identifier and denies the next one', async () => {
-    // settingsWrite: 30 / minuto. Usiamo 30 chiamate consentite + 1 negata.
+    // settingsWrite allows 30 calls a minute: 30 pass, the next one does not.
     const policyKey = 'settingsWrite';
     const identifier = { kind: 'tenantId', value: 'tenant-A' } as const;
     const { limit } = RATE_LIMIT_POLICIES[policyKey];
@@ -43,20 +43,20 @@ describe('applyRateLimit', () => {
       await applyRateLimit(policyKey, { kind: 'tenantId', value: 'tenant-X' });
     }
 
-    // Tenant Y deve essere indipendente: la prima richiesta passa.
+    // Another business has its own count.
     const decisionY = await applyRateLimit(policyKey, { kind: 'tenantId', value: 'tenant-Y' });
     expect(decisionY.allowed).toBe(true);
     expect(decisionY.remaining).toBe(limit - 1);
   });
 
   it('isolates buckets by policy (different policies are independent)', async () => {
-    // Esauriamo la policy onboarding per user-1.
+    // Use up the onboarding policy for user-1.
     const onboardingLimit = RATE_LIMIT_POLICIES.onboarding.limit;
     for (let i = 0; i < onboardingLimit; i += 1) {
       await applyRateLimit('onboarding', { kind: 'userId', value: 'user-1' });
     }
 
-    // settingsWrite per lo stesso identifier (tenantId) deve restare libero.
+    // The same business under another policy has its own count.
     const decision = await applyRateLimit('settingsWrite', {
       kind: 'tenantId',
       value: 'user-1',
@@ -68,18 +68,18 @@ describe('applyRateLimit', () => {
     const policyKey = 'settingsWrite';
     const { limit } = RATE_LIMIT_POLICIES[policyKey];
 
-    // Esauriamo per tenantId='shared'.
+    // Use it up for tenantId 'shared'.
     for (let i = 0; i < limit; i += 1) {
       await applyRateLimit(policyKey, { kind: 'tenantId', value: 'shared' });
     }
 
-    // userId='shared' deve essere una bucket diversa.
+    // A user and an IP address with the same value are not the same key.
     const decision = await applyRateLimit(policyKey, { kind: 'userId', value: 'shared' });
     expect(decision.allowed).toBe(true);
   });
 
   it('returns retryAfter >= 0 in the AppError on denial', async () => {
-    const policyKey = 'gdprExport'; // limit=1, una chiamata satura.
+    const policyKey = 'gdprExport'; // Limit 1: one call uses it up.
     await applyRateLimit(policyKey, { kind: 'userId', value: 'user-export' });
 
     try {

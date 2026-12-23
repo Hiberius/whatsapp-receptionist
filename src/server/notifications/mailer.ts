@@ -1,12 +1,9 @@
 /**
- * Trasporto email transazionale.
+ * Sends transactional email.
  *
- * Il layer di rendering vive in `email-templates.ts` e produce `{ subject, text, html }`:
- * questo modulo si occupa solo della spedizione.
- *
- * Due implementazioni:
- * - `ResendEmailSender` — HTTP su https://api.resend.com/emails (nessuna dipendenza npm, solo fetch).
- * - `NoopEmailSender` — logga il messaggio senza spedirlo, usato quando RESEND_API_KEY manca.
+ * - `ResendEmailSender` calls the Resend API.
+ * - `NoopEmailSender` writes the message to the logs instead, when
+ *   RESEND_API_KEY is missing.
  */
 
 import { z } from 'zod';
@@ -15,7 +12,7 @@ import { env } from '@/lib/env';
 import { AppError } from '@/lib/errors/app-error';
 import { logger } from '@/lib/logging/logger';
 
-// ---------- Contratto ----------
+// ---------- Contract ----------
 
 export const emailMessageSchema = z
   .object({
@@ -29,14 +26,13 @@ export const emailMessageSchema = z
 
 export type EmailMessage = z.infer<typeof emailMessageSchema>;
 
-/** `failed` è riservato all'esito di `sendEmailQuietly` quando la spedizione è stata assorbita. */
+/** `failed` only comes from `sendEmailQuietly`, when it absorbed an error. */
 export type EmailProvider = 'resend' | 'noop' | 'failed';
 
 export interface EmailSendResult {
   /**
-   * `false` quando il messaggio è stato solo loggato (NoopEmailSender).
-   * Chi legge questo risultato non deve poter confondere "chiamata riuscita"
-   * con "email realmente consegnata al provider".
+   * `false` when the message was only logged. "The call worked" and "the email
+   * left" must not look the same to whoever reads this.
    */
   delivered: boolean;
   provider: EmailProvider;
@@ -47,7 +43,7 @@ export interface EmailSender {
   send(message: EmailMessage): Promise<EmailSendResult>;
 }
 
-/** Sottoinsieme di Pino usato qui: tenerlo stretto permette di iniettare un fake nei test. */
+/** The part of Pino used here, small enough to fake in tests. */
 export interface MailerLogger {
   info(obj: Record<string, unknown>, msg: string): void;
   warn(obj: Record<string, unknown>, msg: string): void;
@@ -64,10 +60,7 @@ export interface EmailSenderConfig {
   log: MailerLogger;
 }
 
-const NOOP_LOG_MESSAGE = 'EMAIL NON SPEDITA — trasporto email non configurato (NoopEmailSender)';
-const NOOP_TEXT_PREVIEW_CHARS = 500;
-
-// ---------- Utilità ----------
+const NOOP_LOG_MESSAGE = 'Email not sent: RESEND_API_KEY is not set';
 
 function parseMessage(message: EmailMessage): EmailMessage {
   const parsed = emailMessageSchema.safeParse(message);
@@ -83,9 +76,8 @@ function parseMessage(message: EmailMessage): EmailMessage {
 }
 
 /**
- * I path di redazione di Pino coprono `email`/`*.email`, non un campo `to`.
- * Mascherare qui evita di far finire indirizzi completi nei log a causa del
- * nome di campo scelto.
+ * The log redaction covers `email`, not a field called `to`: mask it here so
+ * full addresses never reach the logs.
  */
 export function maskRecipient(address: string): string {
   const atIndex = address.lastIndexOf('@');
@@ -176,7 +168,6 @@ export class NoopEmailSender implements EmailSender {
         delivered: false,
         recipientMasked: maskRecipient(parsed.to),
         subject: parsed.subject,
-        textPreview: parsed.text.slice(0, NOOP_TEXT_PREVIEW_CHARS),
       },
       NOOP_LOG_MESSAGE,
     );
@@ -213,16 +204,14 @@ export function createEmailSender(overrides: Partial<EmailSenderConfig> = {}): E
   });
 }
 
-// ---------- Confine di errore ----------
+// ---------- Error boundary ----------
 
 /**
- * Confine oltre il quale un fallimento di spedizione non risale.
+ * Sends an email whose failure must not undo what already happened: a handoff, a
+ * contact request, a closed account. The failure is logged.
  *
- * Sta qui e non dentro `ResendEmailSender.send` perché il sender deve restare
- * onesto: un job di retry o una route che vuole rispondere 502 ha bisogno di
- * vedere l'errore. I chiamanti per cui l'email è un effetto collaterale
- * (escalation, contatto, cancellazione account) usano questa funzione: l'azione
- * di dominio è già avvenuta e non va annullata perché il provider email è giù.
+ * Not inside `ResendEmailSender.send`, which has to stay honest: a retry job, or
+ * a route that wants to answer 502, needs to see the error.
  */
 export async function sendEmailQuietly(
   message: EmailMessage,

@@ -12,11 +12,16 @@ export function getRequestId(headers?: Headers | null): string {
   return randomUUID();
 }
 
+/**
+ * The address the rate limits count by. A proxy adds the address it saw at the
+ * end of `X-Forwarded-For`, and whatever comes before it may have been written
+ * by the visitor. So the last one counts, and the app must run behind a proxy.
+ */
 export function getClientIp(headers?: Headers | null): string {
   const forwardedFor = headers?.get('x-forwarded-for');
 
   if (forwardedFor) {
-    return forwardedFor.split(',')[0]?.trim() || 'unknown';
+    return forwardedFor.split(',').at(-1)?.trim() || 'unknown';
   }
 
   return headers?.get('cf-connecting-ip') ?? headers?.get('x-real-ip') ?? 'unknown';

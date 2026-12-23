@@ -64,7 +64,7 @@ describe('TenantOnboardingService', () => {
       },
       config: {
         studioName: 'Studio Dentale Roma',
-        assistantName: 'Ambrogio',
+        assistantName: 'Ava',
         autoReplyEnabled: false,
         voiceMessagesEnabled: true,
         voiceRepliesEnabled: false,

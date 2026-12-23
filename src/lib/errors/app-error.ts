@@ -25,10 +25,7 @@ export class AppError extends Error {
   readonly code: AppErrorCode;
   readonly status: number;
   readonly expose: boolean;
-  /**
-   * Secondi prima del prossimo tentativo consentito.
-   * Valorizzato solo per errori `rate_limited` (mappato a header `Retry-After`).
-   */
+  /** Seconds to wait before trying again. Only set for `rate_limited`. */
   readonly retryAfter: number | null;
 
   constructor(

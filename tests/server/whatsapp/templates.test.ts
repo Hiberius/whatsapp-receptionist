@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { AppError } from '@/lib/errors/app-error';
 import {
+  type EnqueueTemplateMessageInput,
   WhatsAppTemplateMessageService,
   getWhatsAppTemplateDefinition,
   type ApprovedWhatsAppTemplate,
@@ -32,12 +33,13 @@ describe('WhatsAppTemplateMessageService', () => {
       conversationId: 'conversation_1',
       recipientIdentifier: '393331112233',
       templateKey: 'appointment_reminder_24h',
+      languageCode: 'it',
       idempotencyKey: 'appointment_123:reminder_24h',
       createdAt: now,
       variables: {
         customerName: 'Mario Rossi',
         scheduledAt: 'domani alle 10:00',
-        studioName: 'Studio Ambrogio',
+        studioName: 'Studio Aurora',
       },
       metadata: {
         appointmentId: 'appointment_123',
@@ -54,7 +56,7 @@ describe('WhatsAppTemplateMessageService', () => {
     });
     expect(repository.outboundMessages[0]).toMatchObject({
       externalId: 'template:appointment_reminder_24h:appointment_123:reminder_24h',
-      content: 'Promemoria per Mario Rossi: appuntamento domani alle 10:00 presso Studio Ambrogio.',
+      content: 'Promemoria per Mario Rossi: appuntamento domani alle 10:00 presso Studio Aurora.',
       metadata: {
         source: 'whatsapp_template',
         templateKey: 'appointment_reminder_24h',
@@ -73,7 +75,7 @@ describe('WhatsAppTemplateMessageService', () => {
             parameters: [
               { type: 'text', text: 'Mario Rossi' },
               { type: 'text', text: 'domani alle 10:00' },
-              { type: 'text', text: 'Studio Ambrogio' },
+              { type: 'text', text: 'Studio Aurora' },
             ],
           },
         ],
@@ -86,6 +88,36 @@ describe('WhatsAppTemplateMessageService', () => {
     expect(repository.usageIncrements).toEqual([
       { tenantId: 'tenant_1', metricMonth: '2026-04-01', messagesDelta: 1 },
     ]);
+  });
+
+  it('uses the English template, and an English preview, unless told otherwise', async () => {
+    const repository = new FakeTemplateRepository();
+    repository.approvedTemplates.set(templateKey('tenant_1', 'appointment_confirmation', 'en'), {
+      id: 'template_en',
+      name: 'appointment_confirmation',
+      languageCode: 'en',
+      category: 'utility',
+    });
+    const service = new WhatsAppTemplateMessageService(repository);
+
+    const result = await service.enqueueTemplateMessage({
+      tenantId: 'tenant_1',
+      conversationId: 'conversation_1',
+      recipientIdentifier: '15551234567',
+      templateKey: 'appointment_confirmation',
+      idempotencyKey: 'appointment_1:confirmation',
+      variables: {
+        customerName: 'Anna Reed',
+        serviceName: 'Cleaning',
+        scheduledAt: 'Tuesday, April 28, 2026 at 10:00 AM',
+        studioName: 'Bright Smile',
+      },
+    });
+
+    expect(result).toMatchObject({ queued: true, languageCode: 'en' });
+    expect(repository.outboundMessages[0]?.content).toBe(
+      'Hi Anna Reed, you are booked for Cleaning on Tuesday, April 28, 2026 at 10:00 AM at Bright Smile.',
+    );
   });
 
   it('requires every variable declared by the template definition', async () => {
@@ -102,7 +134,7 @@ describe('WhatsAppTemplateMessageService', () => {
         variables: {
           customerName: 'Mario Rossi',
           scheduledAt: 'domani alle 10:00',
-          studioName: 'Studio Ambrogio',
+          studioName: 'Studio Aurora',
         },
       }),
     ).rejects.toMatchObject({
@@ -126,7 +158,7 @@ describe('WhatsAppTemplateMessageService', () => {
         variables: {
           customerName: 'Mario Rossi',
           scheduledAt: 'domani alle 10:00',
-          studioName: 'Studio Ambrogio',
+          studioName: 'Studio Aurora',
         },
       }),
     ).rejects.toBeInstanceOf(AppError);
@@ -134,7 +166,7 @@ describe('WhatsAppTemplateMessageService', () => {
     expect(repository.outboxJobs).toHaveLength(0);
   });
 
-  it('returns duplicate_outbound when the outbound message already exists', async () => {
+  it('queues a reminder that was saved and never reached the queue', async () => {
     const repository = new FakeTemplateRepository();
     repository.approvedTemplates.set(templateKey('tenant_1', 'appointment_reminder_1h', 'it'), {
       id: 'template_2',
@@ -147,26 +179,32 @@ describe('WhatsAppTemplateMessageService', () => {
     );
     const service = new WhatsAppTemplateMessageService(repository);
 
-    const result = await service.enqueueTemplateMessage({
+    const reminder: EnqueueTemplateMessageInput = {
       tenantId: 'tenant_1',
       conversationId: 'conversation_1',
       recipientIdentifier: '393331112233',
       templateKey: 'appointment_reminder_1h',
+      languageCode: 'it',
       idempotencyKey: 'appointment_123:reminder_1h',
       variables: {
         customerName: 'Mario Rossi',
         scheduledAt: 'oggi alle 10:00',
-        studioName: 'Studio Ambrogio',
+        studioName: 'Studio Aurora',
       },
-    });
+    };
 
-    expect(result).toMatchObject({
+    // The first attempt saved the message and stopped before the queue.
+    await expect(service.enqueueTemplateMessage(reminder)).resolves.toMatchObject({
+      queued: true,
+      outboundMessageId: 'outbound_before',
+    });
+    await expect(service.enqueueTemplateMessage(reminder)).resolves.toMatchObject({
       queued: false,
       skippedReason: 'duplicate_outbound',
-      outboundMessageId: null,
-      outboxJobId: null,
     });
-    expect(repository.outboxJobs).toHaveLength(0);
+    expect(repository.outboxJobs).toHaveLength(1);
+    // It was counted when it was saved.
+    expect(repository.usageIncrements).toHaveLength(0);
   });
 
   it('exposes template definitions for schedulers and booking workers', () => {
@@ -208,7 +246,7 @@ class FakeTemplateRepository implements WhatsAppTemplateMessageRepository {
     input: InsertOutboundMessageInput,
   ): Promise<InsertOutboundMessageResult> {
     if (this.duplicateExternalIds.has(input.externalId)) {
-      return { messageId: null, created: false };
+      return { messageId: 'outbound_before', created: false, content: input.content };
     }
 
     this.outboundMessages.push(input);
@@ -216,12 +254,17 @@ class FakeTemplateRepository implements WhatsAppTemplateMessageRepository {
     return {
       messageId: `outbound_${this.outboundMessages.length}`,
       created: true,
+      content: input.content,
     };
   }
 
   async enqueueOutboundMessage(
     input: EnqueueOutboundMessageInput,
   ): Promise<EnqueueOutboundMessageResult> {
+    if (this.outboxJobs.some(({ messageId }) => messageId === input.messageId)) {
+      return { jobId: null, created: false };
+    }
+
     this.outboxJobs.push(input);
 
     return {

@@ -1,22 +1,12 @@
-// Fatto da Claude Code il 27 aprile 2026.
+// Stripe subscriptions.
 //
-// Stripe billing MVP service + repository.
-//
-// Pattern allineato a tenant-onboarding e tenant-settings:
-// - service contiene la business logic e dipende da una repository iniettata;
-// - repository wrappa Supabase service-role e tutta l'interazione DB;
-// - factory `createStripeBillingService()` istanzia la repository reale.
-//
-// Vincoli prodotto:
-// - Trial 14 giorni senza carta (Codex). Stripe NON viene mai contattato
-//   durante l'onboarding/trial: il customer viene creato lazy al primo
-//   checkout o portal.
-// - Self-checkout MVP espone solo Starter e Professional. Agency e' gestita
-//   manualmente nella beta dal founder, non e' selezionabile via API.
-// - Su `customer.subscription.deleted` il tenant torna a `plan='trial'` +
-//   `status='cancelled'` (nessun "free tier").
-// - Idempotency webhook via `webhook_events` con
-//   `createWebhookIdempotencyKey({ provider: 'stripe', externalId: event.id })`.
+// - The trial lasts 14 days and needs no card. Stripe hears about a business
+//   only when it opens checkout or the billing portal for the first time.
+// - Starter and Professional can be bought from the dashboard. Agency is set
+//   by hand.
+// - When a subscription ends, the business goes back to plan 'trial' with
+//   status 'cancelled': there is no free tier.
+// - Each Stripe event is handled once, thanks to its key in `webhook_events`.
 
 import type Stripe from 'stripe';
 
@@ -554,9 +544,8 @@ export class StripeBillingService {
       return this.repository.findTenantByStripeCustomerId(object.id);
     }
 
-    // Fallback: alcuni eventi (es. customer.* derivati) espongono un campo
-    // `customer` ma non sono uno dei tipi sopra. Estraiamo il discriminante
-    // generico e proviamo a risolvere via customer id.
+    // Some events carry a `customer` without being one of the types above:
+    // try to find the business through it.
     const discriminator = readStripeObjectDiscriminator(object);
     const customerId = readCustomerId(discriminator?.customer);
 
@@ -762,15 +751,12 @@ function mapSubscriptionStatusToTenantStatus(
 }
 
 /**
- * Cast `event.data.object` to the expected Stripe entity, verifying che il
- * payload runtime abbia il discriminante `object` atteso.
+ * Returns `event.data.object` as the expected Stripe entity, after checking its
+ * `object` discriminator.
  *
- * Stripe's webhook envelope stores the entity under `data.object`; the SDK
- * types it as `Stripe.Event.Data.Object` (a union of every entity), so a plain
- * cast inside a `case 'checkout.session.completed'` block compiles even if the
- * payload was a Subscription. This helper short-circuits that mismatch with a
- * runtime check that throws before any handler accesses entity-specific
- * fields.
+ * The SDK types it as a union of every entity, so a plain cast compiles even
+ * when the payload is something else. This throws before any handler reads a
+ * field that is not there.
  */
 function assertStripeObject<T extends { object: string }>(
   event: Stripe.Event,
@@ -788,11 +774,9 @@ function assertStripeObject<T extends { object: string }>(
     );
   }
 
-  // Il check sopra garantisce che `object` ha la struttura di T (verificata
-  // tramite `object` discriminator). Usiamo doppio cast intenzionale via
-  // `unknown` perche' Stripe.Event.Data.Object e' un union molto ampio che
-  // non si sovrappone strutturalmente a T senza passare per unknown.
-  // eslint-disable-next-line no-restricted-syntax -- Cast post-asserzione runtime
+  // Checked above through the discriminator. The union is so wide that it does
+  // not overlap with T, hence the step through `unknown`.
+  // eslint-disable-next-line no-restricted-syntax -- cast after a runtime check
   return object as unknown as T;
 }
 
@@ -1122,15 +1106,18 @@ class StripeApiAdapter implements StripeApi {
   }
 }
 
+/** Stripe sends people back to the plan page, unless told otherwise. */
 export function loadStripeBillingConfigFromEnv(): StripeBillingConfig {
+  const planPage = `${env.NEXT_PUBLIC_APP_URL}/billing`;
+
   return {
     priceIdByPlan: {
       starter: env.STRIPE_PRICE_STARTER,
       professional: env.STRIPE_PRICE_PROFESSIONAL,
     },
-    checkoutSuccessUrl: env.STRIPE_CHECKOUT_SUCCESS_URL,
-    checkoutCancelUrl: env.STRIPE_CHECKOUT_CANCEL_URL,
-    portalReturnUrl: env.STRIPE_BILLING_PORTAL_RETURN_URL,
+    checkoutSuccessUrl: env.STRIPE_CHECKOUT_SUCCESS_URL || planPage,
+    checkoutCancelUrl: env.STRIPE_CHECKOUT_CANCEL_URL || planPage,
+    portalReturnUrl: env.STRIPE_BILLING_PORTAL_RETURN_URL || planPage,
   };
 }
 

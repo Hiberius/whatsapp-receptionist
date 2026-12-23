@@ -51,6 +51,7 @@ export function usageFromLlmResult(
   };
 }
 
+/** Fractions of a cent on purpose: a classification costs about a hundredth of one. */
 export function estimateAiCostCents(input: {
   inputTokens: number | null;
   outputTokens: number | null;
@@ -59,19 +60,19 @@ export function estimateAiCostCents(input: {
   const inputTokens = safeTokenCount(input.inputTokens);
   const outputTokens = safeTokenCount(input.outputTokens);
 
-  if (inputTokens + outputTokens === 0) {
-    return 0;
-  }
-
-  const rawCents =
+  return roundCents(
     (inputTokens / 1_000_000) * input.pricing.inputCentsPerMillionTokens +
-    (outputTokens / 1_000_000) * input.pricing.outputCentsPerMillionTokens;
-
-  return Math.max(1, Math.ceil(rawCents));
+      (outputTokens / 1_000_000) * input.pricing.outputCentsPerMillionTokens,
+  );
 }
 
 export function sumAiUsageCostCents(usages: Array<AiUsageMetadata | null | undefined>): number {
-  return usages.reduce((total, usage) => total + (usage?.costCents ?? 0), 0);
+  return roundCents(usages.reduce((total, usage) => total + (usage?.costCents ?? 0), 0));
+}
+
+/** Four decimals, like the database column. */
+function roundCents(cents: number): number {
+  return Math.round(cents * 10_000) / 10_000;
 }
 
 export function sumAiUsageTokens(usages: Array<AiUsageMetadata | null | undefined>): number | null {
@@ -88,31 +89,27 @@ export function sumAiUsageTokens(usages: Array<AiUsageMetadata | null | undefine
   return hasKnownUsage ? total : null;
 }
 
+/**
+ * Cents per million tokens, list prices checked in December 2026. Families are
+ * matched by name, so an older snapshot is priced like the current one: these
+ * numbers are an estimate for the usage page, not an invoice.
+ */
+const familyPricing: ReadonlyArray<{ family: string; pricing: ModelPricing }> = [
+  {
+    family: 'opus',
+    pricing: { inputCentsPerMillionTokens: 400, outputCentsPerMillionTokens: 2_000 },
+  },
+  {
+    family: 'sonnet',
+    pricing: { inputCentsPerMillionTokens: 200, outputCentsPerMillionTokens: 1_000 },
+  },
+  { family: 'haiku', pricing: { inputCentsPerMillionTokens: 10, outputCentsPerMillionTokens: 50 } },
+];
+
 function pricingForModel(model: string): ModelPricing | null {
   const normalized = model.toLowerCase();
 
-  if (normalized.includes('opus')) {
-    return {
-      inputCentsPerMillionTokens: 1_500,
-      outputCentsPerMillionTokens: 7_500,
-    };
-  }
-
-  if (normalized.includes('sonnet')) {
-    return {
-      inputCentsPerMillionTokens: 300,
-      outputCentsPerMillionTokens: 1_500,
-    };
-  }
-
-  if (normalized.includes('haiku')) {
-    return {
-      inputCentsPerMillionTokens: 80,
-      outputCentsPerMillionTokens: 400,
-    };
-  }
-
-  return null;
+  return familyPricing.find(({ family }) => normalized.includes(family))?.pricing ?? null;
 }
 
 function safeTokenCount(value: number | null): number {

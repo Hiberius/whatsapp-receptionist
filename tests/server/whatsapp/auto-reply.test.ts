@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { conversationReplyState } from '../../helpers/conversation-reply-state';
+
 import {
   WhatsAppAutoReplyService,
   type WhatsAppAutoReplyRepository,
@@ -16,6 +18,7 @@ import type {
   DomainReplyResult,
 } from '@/server/ai/domain-reply';
 import type {
+  ConversationReplyState,
   EnqueueOutboundMessageInput,
   EnqueueOutboundMessageResult,
   InsertOutboundMessageInput,
@@ -30,7 +33,7 @@ describe('WhatsAppAutoReplyService', () => {
   it('queues a gated AI reply for clear voice transcripts', async () => {
     const repository = new FakeAutoReplyRepository();
     repository.tenantConfigs.set('tenant_1', {
-      assistantName: 'Ambrogio',
+      assistantName: 'Ava',
       aiDisclosureEnabled: true,
       autoReplyEnabled: true,
       defaultLocale: 'it-IT',
@@ -61,7 +64,7 @@ describe('WhatsAppAutoReplyService', () => {
     expect(repository.outboxJobs[0]?.payload).toMatchObject({
       type: 'text',
       text: {
-        body: expect.stringContaining('sono Ambrogio'),
+        body: expect.stringContaining('sono Ava'),
       },
       metadata: {
         inboundSource: 'voice_transcript',
@@ -72,7 +75,7 @@ describe('WhatsAppAutoReplyService', () => {
   it('does not auto-reply when a voice transcript is uncertain', async () => {
     const repository = new FakeAutoReplyRepository();
     repository.tenantConfigs.set('tenant_1', {
-      assistantName: 'Ambrogio',
+      assistantName: 'Ava',
       aiDisclosureEnabled: true,
       autoReplyEnabled: true,
       defaultLocale: 'it-IT',
@@ -109,7 +112,7 @@ describe('WhatsAppAutoReplyService', () => {
   it('stores AI token and cost telemetry from LLM reply plans', async () => {
     const repository = new FakeAutoReplyRepository();
     repository.tenantConfigs.set('tenant_1', {
-      assistantName: 'Ambrogio',
+      assistantName: 'Ava',
       aiDisclosureEnabled: false,
       autoReplyEnabled: true,
       defaultLocale: 'it-IT',
@@ -179,6 +182,7 @@ function baseInput() {
 }
 
 class FakeAutoReplyRepository implements WhatsAppAutoReplyRepository {
+  replyState: ConversationReplyState = conversationReplyState();
   readonly tenantConfigs = new Map<string, TenantMessagingConfig>();
   readonly messageAnalyses: UpdateInboundMessageAnalysisInput[] = [];
   readonly outboundMessages: InsertOutboundMessageInput[] = [];
@@ -190,10 +194,14 @@ class FakeAutoReplyRepository implements WhatsAppAutoReplyRepository {
     aiCostCentsDelta?: number;
   }> = [];
 
+  async getConversationReplyState(): Promise<ConversationReplyState> {
+    return this.replyState;
+  }
+
   async getTenantMessagingConfig(tenantId: string): Promise<TenantMessagingConfig> {
     return (
       this.tenantConfigs.get(tenantId) ?? {
-        assistantName: 'Ambrogio',
+        assistantName: 'Ava',
         aiDisclosureEnabled: true,
         autoReplyEnabled: false,
         defaultLocale: 'it-IT',
@@ -217,6 +225,7 @@ class FakeAutoReplyRepository implements WhatsAppAutoReplyRepository {
     return {
       messageId: `outbound_${this.outboundMessages.length}`,
       created: true,
+      content: input.content,
     };
   }
 

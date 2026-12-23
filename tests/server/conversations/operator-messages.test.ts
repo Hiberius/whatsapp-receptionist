@@ -1,7 +1,5 @@
-// Fatto da Claude Code il 27 aprile 2026.
-//
-// Test per l'invio manuale operatore: ruolo, opt-out, finestra 24h, channel
-// non WhatsApp, lunghezza testo, audit log.
+// A person replies from the dashboard: role, opt-out, the 24 hour window,
+// channels other than WhatsApp, length, audit log.
 
 import { describe, expect, it } from 'vitest';
 
@@ -73,6 +71,8 @@ describe('OperatorMessagesService.sendMessage', () => {
         }),
       }),
     ]);
+    // The assistant steps aside, or the customer would get two answers.
+    expect(repository.takenOver).toEqual([CONVERSATION_ID]);
     expect(repository.auditLogs).toEqual([
       expect.objectContaining({
         action: 'conversations.message.sent',
@@ -255,6 +255,7 @@ class FakeOperatorMessagesRepository implements OperatorMessagesRepository {
   insertedMessages: OperatorMessageInsertInput[] = [];
   enqueuedJobs: OperatorOutboxEnqueueInput[] = [];
   auditLogs: OperatorAuditLogInput[] = [];
+  takenOver: string[] = [];
 
   constructor(
     private readonly conversation: OperatorConversationSnapshot | null,
@@ -287,6 +288,10 @@ class FakeOperatorMessagesRepository implements OperatorMessagesRepository {
       jobId: `job_${this.enqueuedJobs.length}`,
       created: true,
     };
+  }
+
+  async takeOver(input: { conversationId: string }): Promise<void> {
+    this.takenOver.push(input.conversationId);
   }
 
   async recordAuditLog(input: OperatorAuditLogInput): Promise<void> {

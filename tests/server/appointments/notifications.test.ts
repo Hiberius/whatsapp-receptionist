@@ -43,7 +43,7 @@ describe('AppointmentNotificationService', () => {
       variables: {
         customerName: 'Mario Rossi',
         serviceName: 'Prima visita',
-        studioName: 'Studio Ambrogio',
+        studioName: 'Studio Aurora',
       },
       metadata: {
         appointmentId: 'appointment_1',
@@ -57,6 +57,29 @@ describe('AppointmentNotificationService', () => {
       kind: 'confirmation',
       queuedAt: now,
     });
+  });
+
+  it('writes the date and picks the template in the language of the business', async () => {
+    const repository = new FakeAppointmentNotificationRepository([
+      appointmentContext({ locale: 'en-GB', serviceName: null }),
+    ]);
+    const templates = new FakeTemplateMessageEnqueuer();
+    const service = new AppointmentNotificationService(repository, templates);
+
+    await service.enqueueNotification({
+      tenantId: 'tenant_1',
+      appointmentId: 'appointment_1',
+      kind: 'confirmation',
+      now,
+    });
+
+    expect(templates.calls[0]).toMatchObject({
+      languageCode: 'en',
+      variables: { serviceName: 'appointment' },
+    });
+    expect(templates.calls[0]?.variables.scheduledAt).toMatch(
+      /^Saturday,? 25 April 2026 at 12:00$/,
+    );
   });
 
   it('processes due 1h and 24h reminders', async () => {
@@ -206,8 +229,9 @@ function appointmentContext(
     scheduledAt: new Date('2026-04-25T10:00:00.000Z'),
     serviceName: 'Prima visita',
     status: 'confirmed',
-    studioName: 'Studio Ambrogio',
+    studioName: 'Studio Aurora',
     timezone: 'Europe/Rome',
+    locale: 'it-IT',
     ...overrides,
   };
 }

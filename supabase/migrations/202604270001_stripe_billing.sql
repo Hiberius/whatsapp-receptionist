@@ -1,8 +1,6 @@
--- Fatto da Claude Code il 27 aprile 2026.
--- Stripe billing MVP: aggiunge le colonne Stripe sul tenant e indici di lookup
--- su invoices/billing_events. Le tabelle invoices e billing_events sono gia'
--- create con RLS (vedi 202604240001_initial_backend_mvp.sql), quindi qui non
--- vengono toccate le policy esistenti.
+-- Stripe billing: the Stripe columns of a business, and indexes for the lookups
+-- on invoices and billing_events. Those two tables already exist with their
+-- policies (202604240001_initial_backend_mvp.sql).
 
 alter table public.tenants
   add column if not exists stripe_customer_id text,

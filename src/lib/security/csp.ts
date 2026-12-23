@@ -86,15 +86,30 @@ export function generateNonce(): string {
  * - `form-action 'self'`: forms only POST to us.
  * - `frame-ancestors 'none'`: nobody can embed us in an iframe (clickjacking).
  * - `upgrade-insecure-requests`: auto-upgrade http:// to https://.
+ *
+ * `next dev` compiles modules with `eval` and talks to the browser over a
+ * websocket on plain http. Without the three exceptions below no page becomes
+ * interactive in development. A production build never gets them.
  */
-export function buildContentSecurityPolicy(nonce: string): string {
+export function buildContentSecurityPolicy(
+  nonce: string,
+  isDevelopment = process.env.NODE_ENV === 'development',
+): string {
   const directives: ReadonlyArray<readonly [string, readonly string[]]> = [
     ['default-src', ["'self'"]],
-    ['script-src', ["'self'", `'nonce-${nonce}'`, "'strict-dynamic'"]],
+    [
+      'script-src',
+      [
+        "'self'",
+        `'nonce-${nonce}'`,
+        "'strict-dynamic'",
+        ...(isDevelopment ? ["'unsafe-eval'"] : []),
+      ],
+    ],
     ['style-src', CSP_STYLE_SRC],
     ['img-src', CSP_IMG_SRC],
     ['font-src', CSP_FONT_SRC],
-    ['connect-src', CSP_CONNECT_SRC],
+    ['connect-src', isDevelopment ? [...CSP_CONNECT_SRC, 'ws:'] : CSP_CONNECT_SRC],
     ['frame-src', CSP_FRAME_SRC],
     ['media-src', CSP_MEDIA_SRC],
     ['object-src', ["'none'"]],
@@ -106,7 +121,9 @@ export function buildContentSecurityPolicy(nonce: string): string {
   const directiveStrings = directives.map(([name, sources]) => `${name} ${sources.join(' ')}`);
 
   // `upgrade-insecure-requests` is a directive without a source list.
-  directiveStrings.push('upgrade-insecure-requests');
+  if (!isDevelopment) {
+    directiveStrings.push('upgrade-insecure-requests');
+  }
 
   return directiveStrings.join('; ');
 }

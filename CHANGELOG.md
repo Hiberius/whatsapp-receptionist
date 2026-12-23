@@ -4,33 +4,99 @@ All notable changes to **WhatsApp Receptionist** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.3.0] · Upgraded with Claude Opus 5.6 · 2026-12-23
 
-### Planned
+We went through the whole code with Claude Opus 5.6, ran the app against a real database instead of fakes, and fixed what did not work. The product is now in English, made by [Generation L](https://generationl.agency/?utm_source=github&utm_campaign=whatsapp-receptionist), and called what the repository is called: WhatsApp Receptionist. The Ambrogio name is gone.
 
-- **Tenant isolation proven in CI** — seed two tenants against a real Supabase instance and assert A cannot read B. Highest-priority open item.
-- **Error tracking** (Sentry) and a health watchdog for the outbox
-- **Data retention job**, matching the 24-month retention the privacy policy already states
-- Resource/operator entity (a practice with two chairs cannot be modelled today) and team invitations
-- Move AI generation out of the webhook into a dedicated outbox job
-- Prompt caching and a per-tenant AI cost ceiling
-- Prompt injection defences and a much larger AI evaluation set
-- Hosted public live demo with sandbox WhatsApp number
-- Telegram + Instagram DM channels (single orchestrator, multiple transports)
-- Outlook Calendar provider as alternative to Google
-- Real PNG screenshots (replacing the SVG placeholders in `docs/screenshots/`)
+### Upgrading from 0.2
 
-See [`docs/PROJECT-STATUS.md`](docs/PROJECT-STATUS.md) for the full, verifiable breakdown.
+1. Update the database before the app: `npx supabase db push`. The tables can no longer be read from the browser with the public key. If you added a page that does, move that read to the server.
+2. The two header names have new defaults. Send `x-webhook-secret` from 360dialog instead of `x-ambrogio-webhook-secret`, and `x-job-secret` to the jobs. To keep the old names, set `WHATSAPP_WEBHOOK_HEADER_NAME` and `INTERNAL_JOB_HEADER_NAME`.
+3. Recordings go to a bucket called `whatsapp-media`. To keep the ones you have, set `SUPABASE_MEDIA_BUCKET="ambrogio-media"`.
+4. Set `NEXT_PUBLIC_APP_URL` to the public address: the redirects after signing in use it.
+5. With Docker, put a proxy with HTTPS in front: the app now listens on `127.0.0.1` only, and a second container runs the jobs. Redis is gone from the compose file.
+6. If you named the models in your settings, change them to `claude-opus-5-6` and `claude-haiku-5-5`, or leave the lines empty.
 
----
+`AMBROGIO_AI_AUTOREPLY_ENABLED` and `AMBROGIO_VOICE_STT_MIN_CONFIDENCE` lost their prefix, and the old names still work. [`.env.example`](.env.example) lists every setting that exists: the others can be deleted. [Going live](docs/DEPLOYMENT.md) has the whole procedure.
 
-### Changed (unreleased)
+### Added
 
-- **README rewritten** (English and Italian). Removed claims the code did not support: prompt caching (zero occurrences in `src/server/ai/`), Drizzle ORM as the migration layer (zero imports anywhere), "95+ Lighthouse" (never measured), and a mock WhatsApp webhook script the Quickstart promised but that does not exist. Stale counts corrected — 35 pages → 41, 37 routes → 41, 21 tables → 22.
-- **Real screenshots.** The README illustrated the product with hand-drawn SVG mockups showing invented data — a tenant named "Studio Rossi", 1.247 conversations, "+12% vs ieri" — including a trend the dashboard is not capable of computing. Replaced with PNGs captured from the running application via `scripts/capture-screenshots.mjs`. Authenticated screens are deliberately not shown: capturing them would need a tenant with real conversations.
-- **The RLS gate now checks every table.** `npm run db:lint` validated a hand-maintained list of 21 table names: a new table created without RLS, and not added to that list, passed the gate silently. It now derives the table list from the migrations themselves — verified by appending a table without RLS and confirming the check fails. All 22 tables are covered.
-- **`drizzle-orm` removed.** A production dependency with zero imports in the entire repository, listed in the tech stack as if it powered the migrations, which are hand-written SQL. Free supply-chain surface that also misrepresented the architecture.
-- Documented the branding divergence: the repository is the generic *WhatsApp Receptionist* while the application still ships Ambrogio.ai branding and an Italian-only interface.
+- English, next to Italian. Intents, dates, times, emergencies, STOP and every sentence exist in both, and the assistant answers in the language of the customer.
+- Claude Opus 5.6 for the replies and Haiku 5.5 to sort the messages, by default.
+- Prices, services, opening hours and notes of the business in what the model reads.
+- A check on every amount of money the model writes. If it is not in the settings or the notes, the answer is thrown away and the real prices go out.
+- A question before every cancellation. Only a yes cancels.
+- A new interface, on computers and phones, that starts from who is waiting for a person.
+- Screens for what only had an API: business and reply settings, Google Calendar, editing a note, taking a conversation and handing it back, signing out.
+- `npm run demo`: a made-up dental practice with seven customers, through the real engine.
+- `npm run media`: the pictures and the animations of the README, taken from the running app.
+- `npm run jobs`: the scheduled jobs outside Vercel. Docker Compose starts it.
+- Tests on a real Postgres, from [pull request #11](https://github.com/Hiberius/whatsapp-receptionist/pull/11) by [Murata](https://github.com/murantsu), and more after it.
+
+### Fixed: replies
+
+- Every request to Claude was refused, because it carried fields the API no longer accepts. The error was hidden and plain rules answered in its place.
+- On a real database no message got a reply: a function existed in two versions and every call to it failed.
+- A reply waited up to a minute in the queue. It now leaves as soon as it is written.
+- After a handoff, the customer's next message switched the assistant back on. After a person replied, the assistant answered as well.
+- "I have told the team" was sent without telling anybody.
+- "Can I stop by tomorrow?" unsubscribed the customer.
+- Customers who refused the times on offer were stuck for 30 minutes.
+- "Next week after 5pm" looked only at the first 20 free times.
+- The assistant introduced itself in every message, and confirmed every booking twice.
+- Every appointment was saved under the name "WhatsApp customer".
+- Voice notes were always transcribed as Italian, and reminders always written in it.
+- "Not Monday" offered Monday, and "please don't cancel" canceled.
+- The list of warning signs missed most ways of describing an emergency: 62 of the 78 we tried. It now catches all of them, in English and Italian, also when the assistant is switched off. No list is complete, so try it with your customers' words.
+- A second emergency in a conversation already waiting for a person sent no email. It now sends one, every 15 minutes at most.
+- Without a Claude key, "I need a check-up" was not a booking and "I was charged twice" did not reach a person.
+
+### Fixed: installing and signing in
+
+- The tables could not be created in an empty database, and the first setup of a business failed on every attempt.
+- On a standard Supabase project the sign-in link did not work. Behind a proxy it led to `localhost`.
+- In production every form of the public pages was blocked by our own security policy.
+- With Docker nothing ran the jobs, so no message was ever sent.
+- Signing up created two businesses, and people who had not finished were sent in circles.
+- The script with the example data wrote to columns that do not exist.
+
+### Fixed: lost and repeated messages
+
+- If the server stopped halfway through a message, the retry from WhatsApp was taken for a duplicate and the customer got no answer.
+- When the answer to "1" or "yes" got lost, the retry could say that the time was taken, or cancel another appointment. The same message now gets the same answer and changes nothing.
+- Messages and voice notes left in the queue by a worker that died stayed there for good.
+- A reply already sent could leave a second time when saving the result failed.
+- A voice note that could not be read was set aside without telling anybody. It now goes to a person.
+- A reminder could be saved and never sent.
+- The contact form saved the message and notified nobody. It now writes to `OPS_ALERT_EMAIL`.
+
+### Fixed: data
+
+- An appointment could not be moved or canceled after its service had been switched off.
+- Erasing a customer failed when an appointment was linked to a conversation, and the daily cleanup stopped at the same row every night. An erasure is now one transaction, and includes transcriptions and webhook events.
+- Phone numbers typed with a `+` or spaces did not match the conversation or the opt-out.
+- The logs of exports and of revoked opt-outs kept the full phone number, messages for a number of no business were kept, and an email that could not be sent was written to the log with its text.
+- Recordings were never deleted, and the retention job stopped at the first error.
+- The log of deletions kept the full phone number of the person who had been deleted.
+- Exports stopped at 1,000 rows for each table without saying so, and included stored credentials.
+- The daily reading of the WhatsApp templates always failed, so no reminder could be sent.
+- The monthly count of conversations was always zero, and each AI call was counted as a whole cent.
+- Saving the opening hours deleted lunch breaks.
+- Long conversations showed the oldest messages instead of the newest.
+
+### Security
+
+- The tables can be reached only from the server. A signed-in user could otherwise have written to their own plan and role.
+- An address after `next` or `returnTo` can no longer lead to another site.
+- Sign-up emails are limited for each address, and the visitor's address is read from the part of `X-Forwarded-For` that a visitor cannot write.
+- `/api/health/deep` no longer shows internal errors.
+- `npm audit` reports no vulnerabilities, development tools included.
+
+### Removed
+
+- The Italian marketing site with its blog, prices and pages for each trade, and three legal pages that promised things we could not check. Privacy and terms are templates to fill in.
+- The admin pages that were only a promise. One real page is left.
+- Settings nobody read, and the Anthropic SDK, which nothing used.
 
 ---
 
@@ -68,7 +134,7 @@ Produced with **Claude Opus 5 in ultracode mode**: an eight-dimension audit in w
 was followed by an adversarial verifier instructed to refute its findings, then two parallel
 implementation workflows — 31 agents in total. The six gravest findings were additionally verified
 by hand before any code was written. Full audit, including findings deliberately *not* acted on:
-[`docs/audit/2026-07-27-audit-prodotto.md`](docs/audit/2026-07-27-audit-prodotto.md).
+[`docs/audit/2026-07-27-audit-prodotto.md`](https://github.com/Hiberius/whatsapp-receptionist/blob/v0.2.1/docs/audit/2026-07-27-audit-prodotto.md).
 
 ### Fixed — the product did not work end to end
 
@@ -87,7 +153,7 @@ by hand before any code was written. Full audit, including findings deliberately
 - **Single global WhatsApp API key for all tenants.** Every customer would have replied from the same number, sharing brand identity, quota and ban risk. Credentials are now resolved per tenant, cached with a TTL, and invalidated on auth failure and on connect/disconnect.
 - **Tenant prompts could delete the safety rules.** A custom persona *replaced* the system prompt, silently removing the prohibitions on medical diagnosis and unkeepable promises. Composition is now `[safety, persona, output]` with immutable sections.
 - **Open redirect** on the post-login `next` parameter.
-- **Seven high-severity dependency vulnerabilities → zero in production.** Next.js 15.5.18 → 15.5.22 (SSRF in Server Actions on custom servers, App Router DoS), plus overrides for postcss, sharp, ws, js-yaml and vite. One dev-only advisory is accepted with a written reopening condition in [`docs/SECURITY-AUDIT-NOTES.md`](docs/SECURITY-AUDIT-NOTES.md).
+- **Seven high-severity dependency vulnerabilities → zero in production.** Next.js 15.5.18 → 15.5.22 (SSRF in Server Actions on custom servers, App Router DoS), plus overrides for postcss, sharp, ws, js-yaml and vite. One dev-only advisory is accepted with a written reopening condition in [`docs/SECURITY-AUDIT-NOTES.md`](https://github.com/Hiberius/whatsapp-receptionist/blob/v0.2.1/docs/SECURITY-AUDIT-NOTES.md).
 
 ### Removed — unverifiable public claims
 
@@ -197,5 +263,7 @@ Initial baseline: Next.js 15.5 App Router, React 19, TypeScript 5.9 strict, Supa
 
 ---
 
-[Unreleased]: https://github.com/Hiberius/whatsapp-receptionist/compare/v0.1.0...HEAD
+[0.3.0]: https://github.com/Hiberius/whatsapp-receptionist/compare/v0.2.1...v0.3.0
+[0.2.1]: https://github.com/Hiberius/whatsapp-receptionist/releases/tag/v0.2.1
+[0.2.0]: https://github.com/Hiberius/whatsapp-receptionist/releases/tag/v0.2.0
 [0.1.0]: https://github.com/Hiberius/whatsapp-receptionist/releases/tag/v0.1.0

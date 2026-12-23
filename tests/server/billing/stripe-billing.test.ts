@@ -1,11 +1,6 @@
-// Fatto da Claude Code il 27 aprile 2026.
-//
-// Test per StripeBillingService (status, checkout, portal). Stripe SDK e
-// repository sono fake per evitare chiamate di rete e dipendenze Supabase.
+// Status, checkout and portal, with a fake Stripe SDK and a fake repository.
 
-/* eslint-disable no-restricted-syntax -- Test fixtures: gli oggetti
-Stripe.Checkout.Session / Stripe.BillingPortal.Session vengono costruiti come
-literal JSON minimal e castati per soddisfare la firma del tipo SDK. */
+/* eslint-disable no-restricted-syntax -- Stripe sessions are minimal cast literals */
 
 import { describe, expect, it } from 'vitest';
 import type Stripe from 'stripe';
@@ -102,7 +97,7 @@ describe('StripeBillingService.createCheckoutSession', () => {
     expect(stripe.calls.createCustomer).toHaveLength(1);
     expect(stripe.calls.createCustomer[0]).toMatchObject({
       email: 'studio@example.com',
-      name: 'Studio Ambrogio',
+      name: 'Studio Aurora',
       metadata: { tenant_id: tenant.id },
     });
     expect(stripe.calls.checkout).toHaveLength(1);
@@ -256,7 +251,7 @@ function makeService(
 function makeTenantRow(overrides: Partial<TenantBillingRow> = {}): TenantBillingRow {
   const base: TenantBillingRow = {
     id: '00000000-0000-4000-8000-000000000001',
-    name: 'Studio Ambrogio',
+    name: 'Studio Aurora',
     billingEmail: 'studio@example.com',
     plan: 'trial' as BillingPlan,
     status: 'active' as BillingTenantStatus,

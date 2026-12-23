@@ -4,24 +4,19 @@ import { env } from '@/lib/env';
 import { AppError } from '@/lib/errors/app-error';
 
 /**
- * Autenticazione delle route dei job interni.
+ * Who may run an internal job. Two callers are legitimate:
  *
- * Esistono due modi legittimi di invocare un job, e la differenza non è
- * stilistica ma imposta dalle piattaforme:
+ * - Vercel Cron, which only sends `GET` with `Authorization: Bearer
+ *   <CRON_SECRET>` and cannot add headers of its own.
+ * - A manual call or your own scheduler, with the secret in the header named by
+ *   `INTERNAL_JOB_HEADER_NAME`.
  *
- * - **Vercel Cron** invoca in `GET` e può inviare solo
- *   `Authorization: Bearer <CRON_SECRET>`: non supporta header custom. Prima di
- *   questo modulo le route accettavano solo `POST` con header custom, quindi
- *   nessun cron è mai partito in produzione e l'outbox non veniva mai drenato.
- * - **Trigger manuali e scheduler self-hosted** usano l'header custom
- *   `INTERNAL_JOB_HEADER_NAME`, che resta supportato.
- *
- * Entrambi i confronti sono timing-safe.
+ * Both comparisons are timing-safe.
  */
 export interface InternalJobAuthConfig {
   readonly headerName: string;
   readonly headerSecret: string;
-  /** Se vuoto ricade su `headerSecret`: il self-hosting resta a una variabile sola. */
+  /** Falls back to `headerSecret` when empty, so self-hosting needs one variable. */
   readonly cronSecret: string;
 }
 
@@ -65,8 +60,8 @@ function safeEqual(left: string, right: string): boolean {
   const leftBuffer = Buffer.from(left);
   const rightBuffer = Buffer.from(right);
 
-  // `timingSafeEqual` richiede lunghezze identiche: il confronto di lunghezza
-  // non è timing-safe ma non rivela nulla oltre alla lunghezza del segreto.
+  // `timingSafeEqual` needs equal lengths. Comparing them first reveals the
+  // length of the secret and nothing else.
   if (leftBuffer.byteLength !== rightBuffer.byteLength) {
     return false;
   }

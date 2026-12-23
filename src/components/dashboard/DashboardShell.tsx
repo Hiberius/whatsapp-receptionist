@@ -1,94 +1,41 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 
-const SIDEBAR_ITEMS = [
-  { href: '/dashboard', label: 'Panoramica', icon: '◐' },
-  { href: '/conversations', label: 'Conversazioni', icon: '✻' },
-  { href: '/calendar', label: 'Calendario', icon: '◫' },
-  { href: '/knowledge', label: 'Knowledge base', icon: '☰' },
-  { href: '/settings', label: 'Impostazioni', icon: '⚙' },
-  { href: '/billing', label: 'Fatturazione', icon: '€' },
-] as const;
+import { MAKER, PRODUCT_NAME } from '@/lib/brand';
+import { signOut } from '@/server/auth/sign-out';
 
-export interface DashboardShellProps {
-  children: ReactNode;
-  currentPath?: string;
-  tenantName?: string;
+import { DashboardNav } from './DashboardNav';
+
+interface DashboardShellProps {
+  readonly businessName: string;
+  readonly waitingCount: number;
+  readonly children: ReactNode;
 }
 
-export function DashboardShell({
-  children,
-  currentPath,
-  tenantName = 'Il tuo studio',
-}: Readonly<DashboardShellProps>) {
+export function DashboardShell({ businessName, waitingCount, children }: DashboardShellProps) {
   return (
-    <div className="dashboard-shell">
-      <aside className="sidebar" aria-label="Navigazione dashboard">
-        <Link
-          href="/dashboard"
-          className="site-logo"
-          style={{ fontSize: 'var(--text-base)', display: 'block' }}
-        >
-          Ambrogio<span style={{ color: 'var(--color-accent)' }}>.ai</span>
+    <div className="shell">
+      <div className="shell-side">
+        <Link href="/dashboard" className="shell-business" style={{ textDecoration: 'none' }}>
+          <strong>{businessName}</strong>
+          <span>{PRODUCT_NAME}</span>
         </Link>
 
-        <div
-          className="surface-flat"
-          style={{
-            padding: 'var(--space-3) var(--space-4)',
-            marginTop: 'var(--space-5)',
-          }}
-        >
-          <p className="muted" style={{ fontSize: 'var(--text-xs)' }}>
-            Tenant attivo
-          </p>
-          <p
-            style={{
-              fontSize: 'var(--text-sm)',
-              fontWeight: 600,
-              marginTop: '2px',
-            }}
-          >
-            {tenantName}
+        <DashboardNav waitingCount={waitingCount} />
+
+        <div className="shell-foot">
+          <form action={signOut}>
+            <button type="submit" className="button-text">
+              Sign out
+            </button>
+          </form>
+          <p>
+            By <a href={MAKER.url}>{MAKER.name}</a>
           </p>
         </div>
+      </div>
 
-        <ul className="sidebar-nav">
-          {SIDEBAR_ITEMS.map((item) => {
-            const active = currentPath === item.href;
-            return (
-              <li key={item.href}>
-                <Link
-                  href={item.href}
-                  className="sidebar-link"
-                  aria-current={active ? 'page' : undefined}
-                >
-                  <span aria-hidden="true" style={{ width: '1.25rem' }}>
-                    {item.icon}
-                  </span>
-                  {item.label}
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
-
-        <div
-          style={{
-            position: 'absolute',
-            bottom: 'var(--space-6)',
-            left: 'var(--space-6)',
-            right: 'var(--space-6)',
-          }}
-        >
-          <Link href="/help" className="sidebar-link" style={{ fontSize: 'var(--text-xs)' }}>
-            <span aria-hidden="true">?</span>
-            Centro assistenza
-          </Link>
-        </div>
-      </aside>
-
-      <main className="dashboard-main" id="main">
+      <main id="main" className="shell-main">
         {children}
       </main>
     </div>

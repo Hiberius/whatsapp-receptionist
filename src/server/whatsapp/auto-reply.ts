@@ -1,5 +1,4 @@
 import { env } from '@/lib/env';
-import { logger } from '@/lib/logging/logger';
 import type { BookingBridgeService } from '@/server/ai/booking-bridge';
 import {
   createEscalationService,
@@ -8,14 +7,17 @@ import {
 } from '@/server/conversations/escalation';
 import {
   createReplyOrchestrator,
+  type DirectReply,
   type ReplyOrchestrator,
   type ReplyPlan,
 } from '@/server/ai/reply-orchestrator';
 import type { IntentClassification } from '@/server/ai/intent-router';
+import { containsSensitiveSignal } from '@/server/ai/sensitive-signals';
 import { sumAiUsageCostCents, sumAiUsageTokens, type AiUsageMetadata } from '@/server/ai/costs';
 import type { UsageLimitsService } from '@/server/usage/limits';
 import type { WhatsAppProvider } from '@/server/whatsapp/webhook-events';
 import type {
+  ConversationReplyState,
   EnqueueOutboundMessageInput,
   EnqueueOutboundMessageResult,
   InsertOutboundMessageInput,
@@ -52,14 +54,21 @@ export type WhatsAppAutoReplyResult = {
     | 'tenant_gate_disabled'
     | 'no_reply_plan'
     | 'opted_out'
-    | 'duplicate_outbound'
     | 'guardrail'
     | 'usage_limit_reached'
+    /** A person took over, the AI was switched off, or the thread is spam. */
+    | 'ai_paused'
     | null;
   classification: IntentClassification;
+  /** The model asked for a person even though the intent was something else. */
+  handoffReason?: string | null;
 };
 
 export interface WhatsAppAutoReplyRepository {
+  getConversationReplyState(input: {
+    tenantId: string;
+    conversationId: string;
+  }): Promise<ConversationReplyState>;
   getTenantMessagingConfig(tenantId: string): Promise<TenantMessagingConfig>;
   updateInboundMessageAnalysis(input: UpdateInboundMessageAnalysisInput): Promise<void>;
   isCustomerOptedOut(input: {
@@ -81,17 +90,26 @@ export interface WhatsAppAutoReplyHandler {
   handleInboundMessage(input: WhatsAppAutoReplyInput): Promise<WhatsAppAutoReplyResult>;
 }
 
+/** Everything that decides whether we answer, and how. */
+type ReplySituation = {
+  config: TenantMessagingConfig;
+  conversation: ConversationReplyState;
+  guardrail: AutoReplyGuardrail | null;
+  blockedBy: WhatsAppAutoReplyResult['skippedReason'];
+};
+
+const pausedClassification: IntentClassification = {
+  intent: 'other',
+  confidence: 1,
+  matchedSignals: ['ai_paused'],
+};
+
 type AutoReplyGuardrail = {
   code: 'empty_voice_transcript' | 'low_voice_transcript_confidence' | 'sensitive_handoff';
   intent: IntentClassification['intent'];
   confidence: number;
   reason: string;
 };
-
-/** Sottoinsieme di Pino usato qui, iniettabile nei test. */
-export interface AutoReplyLogger {
-  error(obj: Record<string, unknown>, msg: string): void;
-}
 
 export class WhatsAppAutoReplyService implements WhatsAppAutoReplyHandler {
   private readonly autoReplyEnabled: boolean;
@@ -100,7 +118,6 @@ export class WhatsAppAutoReplyService implements WhatsAppAutoReplyHandler {
   private readonly voiceTranscriptMinConfidence: number;
   private readonly usageLimits: UsageLimitsService | null;
   private readonly escalation: ConversationEscalator | null;
-  private readonly log: AutoReplyLogger;
 
   constructor(
     private readonly repository: WhatsAppAutoReplyRepository,
@@ -111,282 +128,288 @@ export class WhatsAppAutoReplyService implements WhatsAppAutoReplyHandler {
       voiceTranscriptMinConfidence?: number;
       usageLimits?: UsageLimitsService;
       escalation?: ConversationEscalator;
-      log?: AutoReplyLogger;
     } = {},
   ) {
-    this.autoReplyEnabled = options.autoReplyEnabled ?? env.AMBROGIO_AI_AUTOREPLY_ENABLED;
+    this.autoReplyEnabled = options.autoReplyEnabled ?? env.AI_AUTOREPLY_ENABLED;
     this.replyOrchestrator = options.replyOrchestrator ?? createReplyOrchestrator();
     this.bookingBridge = options.bookingBridge ?? null;
     this.voiceTranscriptMinConfidence =
-      options.voiceTranscriptMinConfidence ?? env.AMBROGIO_VOICE_STT_MIN_CONFIDENCE;
+      options.voiceTranscriptMinConfidence ?? env.VOICE_STT_MIN_CONFIDENCE;
     this.usageLimits = options.usageLimits ?? null;
     this.escalation = options.escalation ?? createDefaultEscalation(repository);
-    this.log = options.log ?? logger;
   }
 
   async handleInboundMessage(input: WhatsAppAutoReplyInput): Promise<WhatsAppAutoReplyResult> {
+    const [config, conversation] = await Promise.all([
+      this.repository.getTenantMessagingConfig(input.tenantId),
+      this.repository.getConversationReplyState({
+        tenantId: input.tenantId,
+        conversationId: input.conversationId,
+      }),
+    ]);
+
+    if (conversation.status === 'spam') {
+      return this.recordWithoutReply(input, pausedClassification, { skippedReason: 'ai_paused' });
+    }
+
     const guardrail = evaluateAutoReplyGuardrail(input, {
       voiceTranscriptMinConfidence: this.voiceTranscriptMinConfidence,
     });
-    const result = await this.analyzeAndReply(input, guardrail);
-    await this.escalateIfNeeded(input, guardrail, result);
+    const silencedBy = isAiPaused(conversation)
+      ? 'ai_paused'
+      : await this.reasonToStaySilent(input, config);
+    const situation: ReplySituation = {
+      config,
+      conversation,
+      guardrail,
+      // An emergency gets its notice even when the plan has run out.
+      blockedBy: silencedBy ?? (guardrail ? null : await this.planLimit(input)),
+    };
+    const result = await this.analyzeAndReply(input, situation);
+    await this.escalateIfNeeded(input, situation, result);
 
     return result;
   }
 
   /**
-   * L'escalation non e' nel percorso critico del webhook: se fallisce, il
-   * messaggio resta analizzato e l'eventuale risposta gia' accodata. Rilanciare
-   * qui farebbe ritentare l'intero inbound per un errore di notifica.
+   * An error here reaches the provider, which sends the message again. That is
+   * safe, because no step writes to the customer twice, and it is better than an
+   * emergency that nobody was told about. A failed email or notice is not an
+   * error: the conversation is already marked in the inbox.
    */
   private async escalateIfNeeded(
     input: WhatsAppAutoReplyInput,
-    guardrail: AutoReplyGuardrail | null,
+    { config, conversation, guardrail, blockedBy }: ReplySituation,
     result: WhatsAppAutoReplyResult,
   ): Promise<void> {
-    if (!this.escalation || result.classification.intent !== 'human_handoff') {
+    const needsPerson =
+      result.classification.intent === 'human_handoff' || Boolean(result.handoffReason);
+
+    if (!this.escalation || !needsPerson) {
       return;
     }
 
-    try {
-      await this.escalation.escalate({
-        tenantId: input.tenantId,
-        conversationId: input.conversationId,
-        customerIdentifier: input.customerIdentifier,
-        inboundExternalId: input.inboundExternalId,
-        messageText: input.text,
-        occurredAt: input.occurredAt,
-        reason: toEscalationReason(guardrail),
-        aiReplied: result.queued,
-      });
-    } catch (error) {
-      this.log.error(
-        {
-          err: error,
-          tenantId: input.tenantId,
-          conversationId: input.conversationId,
-        },
-        'Escalation failed for inbound WhatsApp message',
-      );
-    }
+    const mustIntroduceItself =
+      config.aiDisclosureEnabled && needsDisclosure(conversation, input.occurredAt);
+
+    await this.escalation.escalate({
+      tenantId: input.tenantId,
+      conversationId: input.conversationId,
+      customerIdentifier: input.customerIdentifier,
+      inboundExternalId: input.inboundExternalId,
+      messageText: input.text,
+      occurredAt: input.occurredAt,
+      reason: toEscalationReason(guardrail, result),
+      aiReplied: result.queued,
+      // Staff hear about an emergency in any case. The customer gets no automatic
+      // message when the business, or the customer, turned them off.
+      mayWriteToCustomer: blockedBy === null || blockedBy === 'usage_limit_reached',
+      locale: config.defaultLocale,
+      introduceAs: mustIntroduceItself ? config.assistantName : null,
+      ...(result.handoffReason ? { detail: result.handoffReason } : {}),
+    });
   }
 
   private async analyzeAndReply(
     input: WhatsAppAutoReplyInput,
-    guardrail: AutoReplyGuardrail | null,
+    { config, conversation, guardrail, blockedBy }: ReplySituation,
   ): Promise<WhatsAppAutoReplyResult> {
-    const config = await this.repository.getTenantMessagingConfig(input.tenantId);
-    const baseReplyPlan = guardrail
-      ? {
-          shouldReply: false,
-          replyText: null,
-          classification: guardrailToClassification(guardrail),
-        }
-      : await this.replyOrchestrator.createReply({
-          tenantId: input.tenantId,
-          conversationId: input.conversationId,
-          text: input.text,
-          assistantName: config.assistantName,
-          aiDisclosureEnabled: config.aiDisclosureEnabled,
-          locale: config.defaultLocale,
-        });
-    const optedOut =
-      !guardrail && this.autoReplyEnabled && config.autoReplyEnabled
-        ? await this.repository.isCustomerOptedOut({
-            tenantId: input.tenantId,
-            channel: 'whatsapp',
-            customerIdentifier: input.customerIdentifier,
-          })
-        : false;
-    const canApplyInteractiveReply =
-      !guardrail && this.autoReplyEnabled && config.autoReplyEnabled && !optedOut;
-    const replyPlan = canApplyInteractiveReply
-      ? await this.applyBookingBridge(input, config, baseReplyPlan)
-      : baseReplyPlan;
-    const usageSummary = collectReplyPlanAiUsage(replyPlan);
-
-    await this.repository.updateInboundMessageAnalysis({
-      tenantId: input.tenantId,
-      messageId: input.inboundMessageId,
-      intent: replyPlan.classification.intent,
-      confidence: replyPlan.classification.confidence,
-      tokensUsed: usageSummary.totalTokens,
-      costCents: usageSummary.costCents,
-      metadata: buildAnalysisMetadata(
-        input,
-        replyPlan.classification,
+    if (guardrail) {
+      return this.recordWithoutReply(input, guardrailToClassification(guardrail), {
+        skippedReason: 'guardrail',
         guardrail,
-        replyPlan.metadata,
-      ),
-    });
-
-    if (usageSummary.costCents > 0) {
-      await this.repository.incrementUsage({
-        tenantId: input.tenantId,
-        metricMonth: toMetricMonth(input.occurredAt),
-        messagesDelta: 0,
-        aiCostCentsDelta: usageSummary.costCents,
       });
     }
 
-    if (guardrail) {
-      return {
-        analyzed: true,
-        queued: false,
-        skippedReason: 'guardrail',
-        classification: replyPlan.classification,
-      };
+    // A person is handling the thread: no answer, and no tokens spent either.
+    if (blockedBy === 'ai_paused') {
+      return this.recordWithoutReply(input, pausedClassification, { skippedReason: blockedBy });
     }
 
+    // Checked before the booking flow runs: it must not book an appointment
+    // that the customer will never hear about.
+    if (blockedBy) {
+      const classification = await this.replyOrchestrator.classify({
+        text: input.text,
+        locale: config.defaultLocale,
+      });
+
+      return this.recordWithoutReply(input, classification, { skippedReason: blockedBy });
+    }
+
+    const replyPlan = await this.replyOrchestrator.createReply(
+      {
+        tenantId: input.tenantId,
+        conversationId: input.conversationId,
+        text: input.text,
+        assistantName: config.assistantName,
+        aiDisclosureEnabled:
+          config.aiDisclosureEnabled && needsDisclosure(conversation, input.occurredAt),
+        locale: config.defaultLocale,
+      },
+      (classification) => this.bookingReply(input, config, conversation, classification),
+    );
+    await this.recordAnalysis(input, replyPlan.classification, null, replyPlan.metadata);
+
+    return this.queueReply(input, replyPlan);
+  }
+
+  /** Automatic messages are off, for this business or for this customer. */
+  private async reasonToStaySilent(
+    input: WhatsAppAutoReplyInput,
+    config: TenantMessagingConfig,
+  ): Promise<WhatsAppAutoReplyResult['skippedReason']> {
     if (!this.autoReplyEnabled) {
-      return {
-        analyzed: true,
-        queued: false,
-        skippedReason: 'global_gate_disabled',
-        classification: replyPlan.classification,
-      };
+      return 'global_gate_disabled';
     }
 
     if (!config.autoReplyEnabled) {
-      return {
-        analyzed: true,
-        queued: false,
-        skippedReason: 'tenant_gate_disabled',
-        classification: replyPlan.classification,
-      };
+      return 'tenant_gate_disabled';
     }
 
-    if (!replyPlan.shouldReply || !replyPlan.replyText) {
-      return {
-        analyzed: true,
-        queued: false,
-        skippedReason: 'no_reply_plan',
-        classification: replyPlan.classification,
-      };
+    const optedOut = await this.repository.isCustomerOptedOut({
+      tenantId: input.tenantId,
+      channel: 'whatsapp',
+      customerIdentifier: input.customerIdentifier,
+    });
+
+    return optedOut ? 'opted_out' : null;
+  }
+
+  private async planLimit(
+    input: WhatsAppAutoReplyInput,
+  ): Promise<WhatsAppAutoReplyResult['skippedReason']> {
+    const usage = await this.usageLimits?.checkAutoReplyAllowed({
+      tenantId: input.tenantId,
+      requireVoiceQuota: input.source === 'voice_transcript',
+      now: input.occurredAt,
+    });
+
+    return usage && !usage.allowed ? 'usage_limit_reached' : null;
+  }
+
+  private async bookingReply(
+    input: WhatsAppAutoReplyInput,
+    config: TenantMessagingConfig,
+    conversation: ConversationReplyState,
+    classification: IntentClassification,
+  ): Promise<DirectReply | null> {
+    const reply = await this.bookingBridge?.createBookingReply({
+      tenantId: input.tenantId,
+      conversationId: input.conversationId,
+      messageId: input.inboundMessageId,
+      customerIdentifier: input.customerIdentifier,
+      customerName: conversation.customerName,
+      text: input.text,
+      locale: config.defaultLocale,
+      intent: classification.intent,
+      occurredAt: input.occurredAt,
+    });
+
+    return reply?.handled && reply.replyText ? { ...reply, replyText: reply.replyText } : null;
+  }
+
+  private async queueReply(
+    input: WhatsAppAutoReplyInput,
+    replyPlan: ReplyPlan,
+  ): Promise<WhatsAppAutoReplyResult> {
+    const { classification, replyText } = replyPlan;
+    const outcome = {
+      analyzed: true,
+      classification,
+      handoffReason: replyPlan.handoffReason ?? null,
+    };
+
+    if (!replyPlan.shouldReply || !replyText) {
+      return { ...outcome, queued: false, skippedReason: 'no_reply_plan' };
     }
 
-    if (optedOut) {
-      return {
-        analyzed: true,
-        queued: false,
-        skippedReason: 'opted_out',
-        classification: replyPlan.classification,
-      };
-    }
-
-    if (this.usageLimits) {
-      const decision = await this.usageLimits.checkAutoReplyAllowed({
-        tenantId: input.tenantId,
-        requireVoiceQuota: input.source === 'voice_transcript',
-        now: input.occurredAt,
-      });
-
-      if (!decision.allowed) {
-        return {
-          analyzed: true,
-          queued: false,
-          skippedReason: 'usage_limit_reached',
-          classification: replyPlan.classification,
-        };
-      }
-    }
-
+    const metadata = {
+      source: 'ai_auto_reply',
+      inboundSource: input.source,
+      intent: classification,
+      inboundMessageId: input.inboundMessageId,
+      inboundExternalId: input.inboundExternalId,
+      ...(replyPlan.metadata ?? {}),
+    };
     const outbound = await this.repository.insertOutboundMessage({
       tenantId: input.tenantId,
       conversationId: input.conversationId,
       externalId: `auto-reply:${input.inboundExternalId}`,
-      content: replyPlan.replyText,
+      content: replyText,
       createdAt: new Date(),
-      metadata: {
-        source: 'ai_auto_reply',
-        inboundSource: input.source,
-        intent: replyPlan.classification,
-        inboundMessageId: input.inboundMessageId,
-        inboundExternalId: input.inboundExternalId,
-        ...(replyPlan.metadata ?? {}),
-      },
+      metadata,
     });
 
-    if (!outbound.created || !outbound.messageId) {
-      return {
-        analyzed: true,
-        queued: false,
-        skippedReason: 'duplicate_outbound',
-        classification: replyPlan.classification,
-      };
+    if (outbound.created) {
+      await this.repository.incrementUsage({
+        tenantId: input.tenantId,
+        metricMonth: toMetricMonth(input.occurredAt),
+        messagesDelta: 1,
+        aiCostCentsDelta: 0,
+      });
     }
 
-    await this.repository.incrementUsage({
-      tenantId: input.tenantId,
-      metricMonth: toMetricMonth(input.occurredAt),
-      messagesDelta: 1,
-      aiCostCentsDelta: 0,
-    });
-
+    // One message never gets two jobs, so this also completes an attempt that
+    // stopped halfway. It sends the text that was saved, not the new one.
     await this.repository.enqueueOutboundMessage({
       tenantId: input.tenantId,
       messageId: outbound.messageId,
       recipientIdentifier: input.customerIdentifier,
       payload: {
         type: 'text',
-        text: {
-          body: replyPlan.replyText,
-          previewUrl: false,
-        },
-        metadata: {
-          source: 'ai_auto_reply',
-          inboundSource: input.source,
-          intent: replyPlan.classification,
-          inboundMessageId: input.inboundMessageId,
-          inboundExternalId: input.inboundExternalId,
-          ...(replyPlan.metadata ?? {}),
-        },
+        text: { body: outbound.content, previewUrl: false },
+        metadata,
       },
     });
+
+    return { ...outcome, queued: true, skippedReason: null };
+  }
+
+  private async recordWithoutReply(
+    input: WhatsAppAutoReplyInput,
+    classification: IntentClassification,
+    outcome: {
+      skippedReason: WhatsAppAutoReplyResult['skippedReason'];
+      guardrail?: AutoReplyGuardrail;
+    },
+  ): Promise<WhatsAppAutoReplyResult> {
+    await this.recordAnalysis(input, classification, outcome.guardrail ?? null, undefined);
 
     return {
       analyzed: true,
-      queued: true,
-      skippedReason: null,
-      classification: replyPlan.classification,
+      queued: false,
+      skippedReason: outcome.skippedReason,
+      classification,
     };
   }
 
-  private async applyBookingBridge(
+  private async recordAnalysis(
     input: WhatsAppAutoReplyInput,
-    config: TenantMessagingConfig,
-    replyPlan: ReplyPlan,
-  ): Promise<ReplyPlan> {
-    if (!this.bookingBridge) {
-      return replyPlan;
-    }
+    classification: IntentClassification,
+    guardrail: AutoReplyGuardrail | null,
+    replyMetadata: Record<string, unknown> | undefined,
+  ): Promise<void> {
+    const usage = collectAiUsage(classification, replyMetadata);
 
-    const bookingReply = await this.bookingBridge.createBookingReply({
+    await this.repository.updateInboundMessageAnalysis({
       tenantId: input.tenantId,
-      conversationId: input.conversationId,
-      customerIdentifier: input.customerIdentifier,
-      customerName: null,
-      text: input.text,
-      intent: replyPlan.classification.intent,
-      occurredAt: input.occurredAt,
+      messageId: input.inboundMessageId,
+      intent: classification.intent,
+      confidence: classification.confidence,
+      tokensUsed: usage.totalTokens,
+      costCents: usage.costCents,
+      metadata: buildAnalysisMetadata(input, classification, guardrail, replyMetadata),
     });
 
-    if (!bookingReply.handled || !bookingReply.replyText) {
-      return replyPlan;
+    if (usage.costCents > 0) {
+      await this.repository.incrementUsage({
+        tenantId: input.tenantId,
+        metricMonth: toMetricMonth(input.occurredAt),
+        messagesDelta: 0,
+        aiCostCentsDelta: usage.costCents,
+      });
     }
-
-    return {
-      ...replyPlan,
-      shouldReply: true,
-      replyText: withDisclosure(bookingReply.replyText, {
-        assistantName: config.assistantName,
-        aiDisclosureEnabled: config.aiDisclosureEnabled,
-      }),
-      metadata: {
-        ...(replyPlan.metadata ?? {}),
-        ...(bookingReply.metadata ?? {}),
-      },
-    };
   }
 }
 
@@ -420,7 +443,7 @@ function evaluateAutoReplyGuardrail(
     };
   }
 
-  if (containsSensitiveHandoffSignal(text)) {
+  if (containsSensitiveSignal(text)) {
     return {
       code: 'sensitive_handoff',
       intent: 'human_handoff',
@@ -433,9 +456,9 @@ function evaluateAutoReplyGuardrail(
 }
 
 /**
- * Attiva l'escalation senza dover toccare le factory dei worker: il repository
- * WhatsApp e' gia' il notificatore WhatsApp del cliente. Senza credenziali
- * Supabase (test, build) resta null, come per l'AI context provider.
+ * Turns the handoff on without touching the workers: the WhatsApp repository can
+ * already write to the customer. Without Supabase credentials (tests, build) it
+ * stays null, like the AI context provider.
  */
 function createDefaultEscalation(
   repository: WhatsAppAutoReplyRepository,
@@ -448,11 +471,20 @@ function createDefaultEscalation(
 }
 
 /**
- * Senza guardrail l'intent `human_handoff` arriva dal classificatore: e' il
- * cliente che ha chiesto esplicitamente una persona.
+ * Without a safety signal, `human_handoff` comes from the classifier: the
+ * customer asked for a person.
  */
-function toEscalationReason(guardrail: AutoReplyGuardrail | null): EscalationReason {
-  return guardrail ? guardrail.code : 'human_handoff_intent';
+function toEscalationReason(
+  guardrail: AutoReplyGuardrail | null,
+  result: WhatsAppAutoReplyResult,
+): EscalationReason {
+  if (guardrail) {
+    return guardrail.code;
+  }
+
+  return result.classification.intent === 'human_handoff'
+    ? 'human_handoff_intent'
+    : 'ai_requested_handoff';
 }
 
 function guardrailToClassification(guardrail: AutoReplyGuardrail): IntentClassification {
@@ -496,14 +528,14 @@ function buildAnalysisMetadata(
   };
 }
 
-function collectReplyPlanAiUsage(replyPlan: ReplyPlan): {
+function collectAiUsage(
+  classification: IntentClassification,
+  replyMetadata: Record<string, unknown> | undefined,
+): {
   totalTokens: number | null;
   costCents: number;
 } {
-  const usages = [
-    replyPlan.classification.aiUsage,
-    aiUsageFromMetadata(replyPlan.metadata?.aiEngine),
-  ];
+  const usages = [classification.aiUsage, aiUsageFromMetadata(replyMetadata?.aiEngine)];
 
   return {
     totalTokens: sumAiUsageTokens(usages),
@@ -540,44 +572,23 @@ function aiUsageFromMetadata(value: unknown): AiUsageMetadata | null {
   };
 }
 
-function withDisclosure(
-  body: string,
-  input: {
-    assistantName: string;
-    aiDisclosureEnabled: boolean;
-  },
-): string {
-  if (!input.aiDisclosureEnabled) {
-    return body;
-  }
+const DISCLOSURE_WINDOW_MS = 24 * 60 * 60 * 1000;
 
-  return `Ciao, sono ${input.assistantName}, l'assistente AI dello studio. ${body}`;
+/**
+ * The AI introduces itself once per 24 hours, the length of a WhatsApp service
+ * window, and not in front of every message.
+ */
+function needsDisclosure(conversation: ConversationReplyState, now: Date): boolean {
+  return (
+    conversation.lastAiReplyAt === null ||
+    now.getTime() - conversation.lastAiReplyAt.getTime() > DISCLOSURE_WINDOW_MS
+  );
 }
 
-function containsSensitiveHandoffSignal(text: string): boolean {
-  const normalized = normalizeForMatching(text);
-
-  if (!normalized) {
-    return false;
-  }
-
-  return sensitiveHandoffSignals.some((signal) => signal.test(normalized));
-}
-
-const sensitiveHandoffSignals = [
-  /\b(emergenza|urgente|urgenza|pronto soccorso|ambulanza|112|118)\b/,
-  /\b(dolore forte|sanguina|sangue|non respiro|svenuto|svenuta)\b/,
-  /\b(suicidio|suicidarmi|farmi del male|violenza|minaccia)\b/,
-  /\b(avvocato|denuncia|querela|causa legale|tribunale)\b/,
-];
-
-function normalizeForMatching(text: string): string {
-  return text
-    .normalize('NFD')
-    .replace(/\p{Diacritic}/gu, '')
-    .toLowerCase()
-    .replace(/\s+/g, ' ')
-    .trim();
+function isAiPaused(conversation: ConversationReplyState): boolean {
+  return (
+    !conversation.aiEnabled || conversation.status === 'escalated' || conversation.status === 'spam'
+  );
 }
 
 function toMetricMonth(date: Date): string {

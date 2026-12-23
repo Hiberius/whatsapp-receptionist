@@ -1,8 +1,5 @@
-// Fatto da Claude Code il 27 aprile 2026.
-// Wrapper SDK Stripe centralizzato. La apiVersion e' allineata ai tipi
-// distribuiti dal pacchetto stripe-node installato (vedi
-// node_modules/stripe/types/apiVersion.d.ts) per evitare disallineamento dei
-// tipi TypeScript con la versione effettivamente usata a runtime.
+// The API version is the one the installed stripe package was typed for (see
+// node_modules/stripe/types/apiVersion.d.ts), so types and answers agree.
 
 import Stripe from 'stripe';
 
@@ -28,7 +25,7 @@ export function getStripeClient(): Stripe {
     apiVersion: STRIPE_API_VERSION,
     typescript: true,
     appInfo: {
-      name: 'Ambrogio.ai',
+      name: 'whatsapp-receptionist',
       version: '1.0.0',
     },
   });

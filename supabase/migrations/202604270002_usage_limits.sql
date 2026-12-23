@@ -1,7 +1,5 @@
--- Fatto da Claude Code il 27 aprile 2026.
--- Usage limits MVP: aggiunge tracking vocali separato e aggiorna la RPC
--- increment_usage_metrics() per accettare il nuovo delta. Indici di lookup
--- per il dashboard usage.
+-- Usage limits: voice notes are counted on their own, increment_usage_metrics()
+-- takes the new count, and the usage page gets its indexes.
 
 alter table public.usage_metrics
   add column if not exists voice_messages_count integer not null default 0

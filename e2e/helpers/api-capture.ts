@@ -1,38 +1,29 @@
 import { type Page, type Request } from '@playwright/test';
 
 /**
- * Registratore delle richieste che il browser invia a una route API.
- *
- * Serve a testare il *contratto* del form, non il mock: la richiesta viene
- * catturata così com'è partita dal browser (metodo, tipo di risorsa, header,
- * body grezzo) e le spec asseriscono su quei valori. Se qualcuno rimuove la
- * serializzazione JSON, o riporta il form a un `<form method="POST">` nativo,
- * i valori registrati cambiano e il test fallisce.
+ * Records what the browser really sends to an API route, so a test can check
+ * the form and not the stub that answers it.
  */
 export interface CapturedRequest {
   readonly method: string;
-  /**
-   * `fetch`/`xhr` per una chiamata programmatica, `document` per una
-   * navigazione del browser: è la differenza fra "il form invia in JSON" e
-   * "il browser naviga sulla risposta grezza dell'API".
-   */
+  /** `fetch` for a call from code, `document` when the browser navigates. */
   readonly resourceType: string;
   readonly contentType: string | null;
   readonly rawBody: string | null;
-  /** Body interpretato come JSON, oppure `null` se non era JSON valido. */
+  /** `null` when the body was not valid JSON. */
   readonly jsonBody: unknown;
 }
 
 export interface StubbedResponse {
   readonly status: number;
-  /** Envelope restituito al posto della route reale. */
+  /** Sent back in place of the real answer. */
   readonly body: unknown;
 }
 
 export interface ApiCapture {
   readonly count: () => number;
   readonly all: () => readonly CapturedRequest[];
-  /** Prima richiesta catturata. Lancia se non ne è arrivata nessuna. */
+  /** Throws when nothing was sent. */
   readonly first: () => CapturedRequest;
 }
 
@@ -58,12 +49,7 @@ function describeRequest(request: Request): CapturedRequest {
   };
 }
 
-/**
- * Intercetta le chiamate a `urlPattern`, ne registra la forma e risponde con
- * `stub` senza mai raggiungere il server.
- *
- * Va installato prima della `page.goto` che porta al form.
- */
+/** Answers `urlPattern` with `stub` and records the calls. Set it up before `goto`. */
 export async function captureApiCall(
   page: Page,
   urlPattern: string,
@@ -86,27 +72,24 @@ export async function captureApiCall(
     first: () => {
       const request = captured[0];
       if (request === undefined) {
-        throw new Error(`Nessuna richiesta catturata per il pattern "${urlPattern}"`);
+        throw new Error(`No request was sent to "${urlPattern}"`);
       }
       return request;
     },
   };
 }
 
-/** Envelope di successo prodotto da `jsonHandler` (`src/lib/api/json.ts`). */
+/** What `jsonHandler` (`src/lib/api/json.ts`) answers when all is well. */
 export function successEnvelope(data: unknown): unknown {
   return { ok: true, data };
 }
 
-/** Envelope di errore prodotto da `jsonHandler` (`src/lib/api/json.ts`). */
+/** What `jsonHandler` answers when it is not. */
 export function errorEnvelope(code: string, message: string): unknown {
   return { ok: false, error: { code, message } };
 }
 
-/**
- * Estrae `error.code` da un envelope `jsonHandler`, restituendo `null` quando
- * la risposta non ha quella forma. Narrowing esplicito, nessun cast a `any`.
- */
+/** The `error.code` of an answer, or `null` when there is none. */
 export function extractErrorCode(payload: unknown): string | null {
   if (typeof payload !== 'object' || payload === null || !('error' in payload)) {
     return null;

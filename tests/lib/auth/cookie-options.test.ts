@@ -20,8 +20,7 @@ describe('getSecureCookieOptions', () => {
   it('exposes a `secure` flag (boolean) tied to NODE_ENV', () => {
     const options = getSecureCookieOptions();
 
-    // In test/dev runtime, secure=false; in prod runtime, secure=true.
-    // Qui verifichiamo solo che il campo sia presente e booleano.
+    // `secure` depends on the environment, so here we only check that it is set.
     expect(typeof options.secure).toBe('boolean');
   });
 
@@ -36,7 +35,7 @@ describe('getSecureCookieOptions', () => {
     expect(options.maxAge).toBe(0);
     expect(options.expires).toBe(expires);
     expect(options.path).toBe('/custom');
-    // I default di sicurezza restano in piedi.
+    // The safe defaults are still there.
     expect(options.httpOnly).toBe(true);
     expect(options.sameSite).toBe('lax');
   });

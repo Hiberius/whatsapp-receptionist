@@ -1,6 +1,3 @@
-// Fatto da Claude Code l'8 maggio 2026.
-// Test del servizio ContactSubmissionService (logica indipendente dal route).
-
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -8,7 +5,9 @@ import {
   type ContactSubmissionInput,
   type ContactSubmissionRepository,
   ContactSubmissionService,
+  EmailContactNotifier,
 } from '@/server/contact/contact-submission';
+import type { EmailMessage, EmailSender } from '@/server/notifications/mailer';
 
 describe('ContactSubmissionService', () => {
   it('persists submission and notifies', async () => {
@@ -55,6 +54,53 @@ describe('ContactSubmissionService', () => {
 
     expect(result.submissionId).toBe('sub_001');
     expect(repository.calls).toHaveLength(1);
+  });
+});
+
+describe('EmailContactNotifier', () => {
+  function setUp(recipient: string) {
+    const sent: EmailMessage[] = [];
+    const sender: EmailSender = {
+      async send(message) {
+        sent.push(message);
+        return { delivered: true, provider: 'resend', providerMessageId: 'email_1' };
+      },
+    };
+
+    return { sent, notifier: new EmailContactNotifier(recipient, sender) };
+  }
+
+  it('emails the message to whoever runs the install, ready for a reply', async () => {
+    const { sent, notifier } = setUp('ops@example.com');
+
+    await notifier.notify({ submissionId: 'sub_001', submission: submission() });
+
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ to: 'ops@example.com', replyTo: submission().email });
+    expect(sent[0]?.text).toContain(submission().message);
+  });
+
+  it('treats what a visitor writes as text', async () => {
+    const { sent, notifier } = setUp('ops@example.com');
+
+    await notifier.notify({
+      submissionId: 'sub_001',
+      submission: submission({
+        name: 'Anna\r\nBcc: everyone@example.com',
+        message: '<img src=x onerror=alert(1)>',
+      }),
+    });
+
+    expect(sent[0]?.subject).not.toMatch(/[\r\n]/);
+    expect(sent[0]?.html).not.toContain('<img');
+  });
+
+  it('sends nothing without an address', async () => {
+    const { sent, notifier } = setUp('');
+
+    await notifier.notify({ submissionId: 'sub_001', submission: submission() });
+
+    expect(sent).toEqual([]);
   });
 });
 

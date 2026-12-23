@@ -1,19 +1,9 @@
-// Fatto da Claude Code il 27 aprile 2026.
-//
-// Usage limits MVP per piano. Tracking allineato al pricing pubblico:
-// - conversazioni/mese (limite primario);
-// - vocali/mese (sub-limite, copre il costo STT/TTS).
-//
-// Comportamento:
-// - soft warning a 80% di una qualsiasi metrica → flag visibile al dashboard,
-//   nessun blocco;
-// - hard block AUTO-REPLY a 100% → Ambrogio non risponde piu' fino al rollover
-//   del mese, ma webhook inbound, opt-out, voice ingest, booking conversazionale
-//   e fallback umano restano operativi.
-//
-// Per Agency: il limite e' applicato per-tenant (un tenant Agency = 1 cliente
-// finale dell'agenzia). L'aggregazione multi-cliente e' gestita lato dashboard.
-
+/**
+ * Monthly limits of each plan: conversations first, and voice notes, which cost
+ * more. At 80% the dashboard shows a warning. At 100% automatic replies stop
+ * until the next month. Messages keep arriving, are still filed with their
+ * intent, and opt-outs and handoffs to a person keep working.
+ */
 import type { AuthSession } from '@/lib/auth/session';
 import { AppError } from '@/lib/errors/app-error';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
@@ -65,10 +55,11 @@ export type TenantUsageRow = {
 export interface UsageLimitsRepository {
   getTenantPlan(tenantId: string): Promise<UsagePlanKey | null>;
   getCurrentUsage(input: { tenantId: string; metricMonth: string }): Promise<TenantUsageRow | null>;
-  hasConversationInMonth(input: {
+  /** Did this customer already write this month, before or besides this message? */
+  hasOtherInboundMessage(input: {
     tenantId: string;
-    customerIdentifier: string;
-    channel: 'whatsapp';
+    conversationId: string;
+    messageId: string;
     metricMonth: string;
   }): Promise<boolean>;
   incrementUsage(input: {
@@ -170,17 +161,18 @@ export class UsageLimitsService {
     return { allowed: true };
   }
 
+  /** One customer counts once a month, however many messages they send. */
   async registerInboundConversation(input: {
     tenantId: string;
-    customerIdentifier: string;
-    channel: 'whatsapp';
+    conversationId: string;
+    messageId: string;
     now?: Date;
   }): Promise<{ counted: boolean }> {
     const metricMonth = toMetricMonth(input.now ?? new Date());
-    const alreadyCounted = await this.repository.hasConversationInMonth({
+    const alreadyCounted = await this.repository.hasOtherInboundMessage({
       tenantId: input.tenantId,
-      customerIdentifier: input.customerIdentifier,
-      channel: input.channel,
+      conversationId: input.conversationId,
+      messageId: input.messageId,
       metricMonth,
     });
 
@@ -312,10 +304,10 @@ export class SupabaseUsageLimitsRepository implements UsageLimitsRepository {
     };
   }
 
-  async hasConversationInMonth(input: {
+  async hasOtherInboundMessage(input: {
     tenantId: string;
-    customerIdentifier: string;
-    channel: 'whatsapp';
+    conversationId: string;
+    messageId: string;
     metricMonth: string;
   }): Promise<boolean> {
     const monthStart = new Date(`${input.metricMonth}T00:00:00.000Z`);
@@ -323,20 +315,21 @@ export class SupabaseUsageLimitsRepository implements UsageLimitsRepository {
     nextMonth.setUTCMonth(nextMonth.getUTCMonth() + 1);
 
     const { data, error } = await this.supabase
-      .from('conversations')
+      .from('messages')
       .select('id')
       .eq('tenant_id', input.tenantId)
-      .eq('channel', input.channel)
-      .eq('customer_identifier', input.customerIdentifier)
+      .eq('conversation_id', input.conversationId)
+      .eq('direction', 'inbound')
+      .neq('id', input.messageId)
       .gte('created_at', monthStart.toISOString())
       .lt('created_at', nextMonth.toISOString())
       .limit(1);
 
     if (error) {
-      throw toRepositoryError('Failed to count conversations in month', error);
+      throw toRepositoryError('Failed to look for earlier messages this month', error);
     }
 
-    return Array.isArray(data) && data.length > 0;
+    return (data ?? []).length > 0;
   }
 
   async incrementUsage(input: {

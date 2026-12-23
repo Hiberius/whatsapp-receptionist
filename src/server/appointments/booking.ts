@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 
 import { AppError } from '@/lib/errors/app-error';
+import { DEFAULT_TIMEZONE } from '@/lib/i18n/language';
+import { toWhatsAppNumber } from '@/lib/phone';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import {
   GoogleCalendarProvider,
@@ -338,7 +340,10 @@ export class AppointmentBookingService {
   ) {}
 
   async getAvailableSlots(input: GetAvailableSlotsInput): Promise<BookingSlot[]> {
-    const context = await this.getRequiredContext(input);
+    // An appointment that exists can move even if its service is no longer offered.
+    const context = input.excludeAppointmentId
+      ? await this.getContext(input)
+      : await this.getRequiredContext(input);
     const now = input.now ?? new Date();
     const from = assertValidDate(input.from, 'from');
     const rawTo = assertValidDate(input.to, 'to');
@@ -418,9 +423,11 @@ export class AppointmentBookingService {
       conversationId: input.conversationId ?? null,
       serviceId: input.serviceId,
       serviceName: context.service.name,
-      customerIdentifier: requiredTrimmed(input.customerIdentifier, 'customerIdentifier'),
+      customerIdentifier: toWhatsAppNumber(
+        requiredTrimmed(input.customerIdentifier, 'customerIdentifier'),
+      ),
       customerName: requiredTrimmed(input.customerName, 'customerName'),
-      customerPhone: input.customerPhone?.trim() || null,
+      customerPhone: toWhatsAppNumber(input.customerPhone ?? '') || null,
       scheduledAt,
       durationMinutes,
       notes: input.notes?.trim() || null,
@@ -499,12 +506,10 @@ export class AppointmentBookingService {
   }
 
   async rescheduleAppointment(input: RescheduleAppointmentInput): Promise<ChangeAppointmentResult> {
-    const appointment = await this.getChangeableAppointment(input);
+    const appointment = await this.getAppointment(input);
+    assertChangeable(appointment);
     const serviceId = requiredServiceId(appointment);
-    const context = await this.getRequiredContext({
-      tenantId: input.tenantId,
-      serviceId,
-    });
+    const context = await this.getContext({ tenantId: input.tenantId, serviceId });
     const scheduledAt = assertValidDate(input.scheduledAt, 'scheduledAt');
     const durationMinutes = input.durationMinutes ?? appointment.durationMinutes;
 
@@ -637,14 +642,29 @@ export class AppointmentBookingService {
   }
 
   async cancelAppointment(input: CancelAppointmentInput): Promise<ChangeAppointmentResult> {
-    const appointment = await this.getChangeableAppointment(input);
-    const context = appointment.serviceId
-      ? await this.getRequiredContext({
-          tenantId: input.tenantId,
-          serviceId: appointment.serviceId,
-        })
-      : null;
+    const appointment = await this.getAppointment(input);
     const endsAt = addMinutes(appointment.scheduledAt, appointment.durationMinutes);
+
+    // The same request can arrive twice: the second time there is nothing to do.
+    if (appointment.status === 'cancelled') {
+      return {
+        appointmentId: appointment.id,
+        scheduledAt: appointment.scheduledAt.toISOString(),
+        endsAt: endsAt.toISOString(),
+        durationMinutes: appointment.durationMinutes,
+        status: 'cancelled',
+        calendarSyncStatus: appointment.calendarSyncStatus,
+        calendarEventId: appointment.calendarEventId,
+        calendarEventHtmlLink: appointment.calendarEventHtmlLink,
+        notificationQueued: false,
+        notificationErrorCode: null,
+      };
+    }
+
+    assertChangeable(appointment);
+    const context = appointment.serviceId
+      ? await this.getContext({ tenantId: input.tenantId, serviceId: appointment.serviceId })
+      : null;
     let calendarSyncStatus: CalendarSyncStatus = context?.googleCalendarIntegration
       ? 'pending'
       : 'not_configured';
@@ -752,7 +772,22 @@ export class AppointmentBookingService {
     }
   }
 
+  /** For something new: the service must still be on offer. */
   private async getRequiredContext(input: {
+    tenantId: string;
+    serviceId: string;
+  }): Promise<BookingServiceContext> {
+    const context = await this.getContext(input);
+
+    if (!context.service.active) {
+      throw new AppError('bad_request', 'Service is not active');
+    }
+
+    return context;
+  }
+
+  /** For an appointment that exists, whose service may have been switched off since. */
+  private async getContext(input: {
     tenantId: string;
     serviceId: string;
   }): Promise<BookingServiceContext> {
@@ -762,14 +797,10 @@ export class AppointmentBookingService {
       throw new AppError('not_found', 'Booking service or tenant not found');
     }
 
-    if (!context.service.active) {
-      throw new AppError('bad_request', 'Service is not active');
-    }
-
     return context;
   }
 
-  private async getChangeableAppointment(input: {
+  private async getAppointment(input: {
     tenantId: string;
     appointmentId: string;
   }): Promise<AppointmentForChange> {
@@ -779,11 +810,13 @@ export class AppointmentBookingService {
       throw new AppError('not_found', 'Appointment not found');
     }
 
-    if (appointment.status !== 'confirmed') {
-      throw new AppError('bad_request', 'Only confirmed appointments can be changed');
-    }
-
     return appointment;
+  }
+}
+
+function assertChangeable({ status }: AppointmentForChange): void {
+  if (status !== 'confirmed') {
+    throw new AppError('bad_request', 'Only confirmed appointments can be changed');
   }
 }
 
@@ -862,7 +895,7 @@ export class SupabaseAppointmentBookingRepository implements AppointmentBookingR
 
     return {
       tenantId: input.tenantId,
-      timezone: tenantRow.timezone || 'Europe/Rome',
+      timezone: tenantRow.timezone || DEFAULT_TIMEZONE,
       studioName: configRow?.studio_name ?? 'Studio',
       address: configRow?.address ?? null,
       bookingMinLeadMinutes: configRow?.booking_min_lead_minutes ?? 120,
@@ -1258,13 +1291,13 @@ function appointmentDescription(
   context: BookingServiceContext,
 ): string {
   const lines = [
-    `Prenotazione creata da Ambrogio.ai`,
-    `Servizio: ${context.service.name}`,
-    `Cliente: ${input.customerName}`,
+    'Booked by the WhatsApp receptionist',
+    `Service: ${context.service.name}`,
+    `Customer: ${input.customerName}`,
   ];
 
   if (input.customerPhone) {
-    lines.push(`Telefono: ${input.customerPhone}`);
+    lines.push(`Phone: ${input.customerPhone}`);
   }
 
   if (input.notes) {

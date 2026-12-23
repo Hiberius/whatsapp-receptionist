@@ -1,16 +1,5 @@
-// Fatto da Claude Code il 27 aprile 2026.
-//
-// Client API tipizzato browser-side per Ambrogio.ai.
-//
-// Copre solo le route aggiunte durante il takeover Claude Code (Stripe
-// billing, usage limits, invio manuale operatore). Le route Codex
-// pre-esistenti (settings, conversations GET/PATCH, knowledge-base,
-// onboarding, integrations) non sono incluse: Codex le coprira' al rientro
-// con il pattern frontend di sua scelta, restando proprietario della
-// direzione visiva e dell'integrazione frontend.
-//
-// USO PREVISTO: Client Components (browser). Per RSC/Server Actions invocare
-// direttamente i service in `src/server/...`.
+// Typed API client for Client Components. On the server, call the services in
+// `src/server` directly.
 
 export {
   createBillingClient,

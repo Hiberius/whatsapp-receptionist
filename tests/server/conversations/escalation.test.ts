@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+
+import { conversationReplyState } from '../../helpers/conversation-reply-state';
 
 import { AppError } from '@/lib/errors/app-error';
 import {
@@ -15,6 +17,7 @@ import {
   type WhatsAppAutoReplyRepository,
 } from '@/server/whatsapp/auto-reply';
 import type {
+  ConversationReplyState,
   EnqueueOutboundMessageInput,
   EnqueueOutboundMessageResult,
   InsertOutboundMessageInput,
@@ -49,7 +52,11 @@ describe('EscalationService', () => {
     });
     expect(world.repository.conversations.get('tenant_1:conversation_1')?.status).toBe('escalated');
     expect(world.repository.markCalls).toEqual([
-      { tenantId: 'tenant_1', conversationId: 'conversation_1', escalatedAt },
+      {
+        tenantId: 'tenant_1',
+        conversationId: 'conversation_1',
+        escalatedAt,
+      },
     ]);
 
     const email = world.emailSender.sent[0];
@@ -58,10 +65,10 @@ describe('EscalationService', () => {
     expect(email?.text).toContain('Ho un dolore forte al dente');
     expect(email?.text).toContain('393331112233');
     expect(email?.text).toContain('Giulia Bianchi');
-    expect(email?.text).toContain('25 aprile 2026');
-    expect(email?.text).toContain('https://app.ambrogio.test/conversations/conversation_1');
-    expect(email?.text).toContain('avviso che una persona lo ricontattera');
-    expect(email?.html).toContain('https://app.ambrogio.test/conversations/conversation_1');
+    expect(email?.text).toContain('Saturday, April 25, 2026');
+    expect(email?.text).toContain('https://app.example.test/conversations/conversation_1');
+    expect(email?.text).toContain('has been told that a person will contact them soon');
+    expect(email?.html).toContain('https://app.example.test/conversations/conversation_1');
 
     expect(world.notifier.inserted[0]).toMatchObject({
       tenantId: 'tenant_1',
@@ -139,7 +146,7 @@ describe('EscalationService', () => {
 
     expect(result).toMatchObject({ escalated: true, customerNotified: false });
     expect(world.repository.conversations.get('tenant_1:conversation_1')?.status).toBe('escalated');
-    expect(world.emailSender.sent[0]?.text).toContain('non ha ricevuto nessuna risposta');
+    expect(world.emailSender.sent[0]?.text).toContain('the customer has received no answer');
   });
 
   it('does not escalate the same conversation twice', async () => {
@@ -150,9 +157,9 @@ describe('EscalationService', () => {
       conversationId: 'conversation_1',
       customerIdentifier: '393331112233',
       inboundExternalId: 'message:wamid.2',
-      messageText: 'ho ancora dolore forte',
+      messageText: 'mi richiamate?',
       occurredAt,
-      reason: 'sensitive_handoff',
+      reason: 'human_handoff_intent',
       aiReplied: false,
     });
 
@@ -160,6 +167,81 @@ describe('EscalationService', () => {
     expect(world.repository.markCalls).toHaveLength(0);
     expect(world.emailSender.sent).toHaveLength(0);
     expect(world.notifier.inserted).toHaveLength(0);
+  });
+
+  it('emails the staff again when an emergency reaches a conversation that is already waiting', async () => {
+    const world = createWorld({ status: 'escalated' });
+    const message = {
+      tenantId: 'tenant_1',
+      conversationId: 'conversation_1',
+      customerIdentifier: '393331112233',
+      inboundExternalId: 'message:wamid.2',
+      occurredAt,
+      aiReplied: false,
+    };
+
+    await world.service.escalate({
+      ...message,
+      messageText: 'my face is swollen and I cannot breathe',
+      reason: 'sensitive_handoff',
+    });
+    await world.service.escalate({
+      ...message,
+      messageText: 'can somebody call me?',
+      reason: 'human_handoff_intent',
+    });
+
+    expect(world.emailSender.sent).toHaveLength(1);
+    expect(world.emailSender.sent[0]?.text).toContain('I cannot breathe');
+  });
+
+  describe('many messages about one emergency', () => {
+    const emergency = {
+      tenantId: 'tenant_1',
+      conversationId: 'conversation_1',
+      customerIdentifier: '393331112233',
+      inboundExternalId: 'message:wamid.2',
+      messageText: 'I cannot breathe',
+      occurredAt,
+      reason: 'sensitive_handoff',
+      aiReplied: false,
+    } as const;
+
+    it('sends one email, and another when it goes on after fifteen minutes', async () => {
+      const world = createWorld();
+
+      for (let count = 0; count < 5; count += 1) {
+        await world.service.escalate(emergency);
+      }
+      expect(world.emailSender.sent).toHaveLength(1);
+
+      world.clock.now = new Date(escalatedAt.getTime() + 15 * 60_000);
+      await world.service.escalate(emergency);
+      expect(world.emailSender.sent).toHaveLength(2);
+    });
+
+    it('tries again with the next message when the email did not leave', async () => {
+      const world = createWorld();
+      world.emailSender.failWith = new Error('provider down');
+      await world.service.escalate(emergency);
+
+      world.emailSender.failWith = null;
+      await world.service.escalate(emergency);
+
+      expect(world.emailSender.sent).toHaveLength(1);
+    });
+
+    it('tries again with the next message when the address could not be read', async () => {
+      const world = createWorld();
+      vi.spyOn(world.repository, 'getTenantEscalationContact').mockRejectedValueOnce(
+        new Error('connection reset'),
+      );
+      await world.service.escalate(emergency);
+      expect(world.emailSender.sent).toHaveLength(0);
+
+      await world.service.escalate(emergency);
+      expect(world.emailSender.sent).toHaveLength(1);
+    });
   });
 
   it('reports already escalated when a concurrent writer wins the status transition', async () => {
@@ -198,7 +280,7 @@ describe('EscalationService', () => {
 
     expect(result.customerNotified).toBe(false);
     expect(world.notifier.inserted).toHaveLength(0);
-    expect(world.emailSender.sent[0]?.text).toContain('ha gia risposto al cliente');
+    expect(world.emailSender.sent[0]?.text).toContain('The AI has already replied to the customer');
   });
 
   it('escalates without email when the tenant configured no escalation address', async () => {
@@ -269,8 +351,8 @@ describe('WhatsAppAutoReplyService escalation wiring', () => {
       classification: { intent: 'human_handoff' },
     });
     expect(world.repository.conversations.get('tenant_1:conversation_1')?.status).toBe('escalated');
-    expect(world.emailSender.sent[0]?.text).toContain('segnali sensibili');
-    // Il guardrail blocca l'auto-reply: l'unico messaggio al cliente e' l'avviso di escalation.
+    expect(world.emailSender.sent[0]?.text).toContain('Sensitive message');
+    // The guardrail stops the reply, so the customer gets the handoff notice alone.
     expect(repository.outboundMessages).toHaveLength(0);
     expect(world.notifier.enqueued).toHaveLength(1);
   });
@@ -296,9 +378,9 @@ describe('WhatsAppAutoReplyService escalation wiring', () => {
       classification: { intent: 'human_handoff' },
     });
     expect(world.repository.conversations.get('tenant_1:conversation_1')?.status).toBe('escalated');
-    expect(world.emailSender.sent[0]?.text).toContain('chiesto di parlare con una persona');
+    expect(world.emailSender.sent[0]?.text).toContain('asked to talk to a person');
     expect(repository.outboxJobs).toHaveLength(1);
-    // L'auto-reply ha gia' scritto al cliente: nessun avviso di escalation aggiuntivo.
+    // The assistant has already written to the customer: no second notice.
     expect(world.notifier.inserted).toHaveLength(0);
   });
 
@@ -322,26 +404,89 @@ describe('WhatsAppAutoReplyService escalation wiring', () => {
     expect(world.emailSender.sent).toHaveLength(0);
   });
 
-  it('does not fail the inbound message when the escalation blows up', async () => {
+  it('fails when the handoff could not be saved, so the provider sends the message again', async () => {
     const world = createWorld();
     world.repository.failWith = new Error('supabase unreachable');
-    const repository = new FakeAutoReplyRepository();
-    const log = new FakeLogger();
+    const service = new WhatsAppAutoReplyService(new FakeAutoReplyRepository(), {
+      autoReplyEnabled: true,
+      replyOrchestrator: new ReplyOrchestrator(),
+      escalation: world.service,
+    });
+    const message = { ...baseInput(), text: 'emergenza, sto sanguinando' };
+
+    await expect(service.handleInboundMessage(message)).rejects.toThrow('supabase unreachable');
+
+    world.repository.failWith = null;
+    await service.handleInboundMessage(message);
+
+    expect(world.emailSender.sent).toHaveLength(1);
+    expect(world.notifier.enqueued).toHaveLength(1);
+  });
+
+  it.each([
+    ['the business turned automatic replies off', { config: { autoReplyEnabled: false } }],
+    ['the customer opted out', { optedOut: true }],
+    ['a person is replying', { state: { aiEnabled: false } }],
+  ])('tells the staff about an emergency, and not the customer, when %s', async (_why, setup) => {
+    const world = createWorld();
+    const repository = new FakeAutoReplyRepository(setup);
     const service = new WhatsAppAutoReplyService(repository, {
       autoReplyEnabled: true,
       replyOrchestrator: new ReplyOrchestrator(),
       escalation: world.service,
-      log,
     });
 
-    const result = await service.handleInboundMessage({
-      ...baseInput(),
-      text: 'emergenza, sto sanguinando',
+    await service.handleInboundMessage({ ...baseInput(), text: 'non riesco a respirare' });
+
+    expect(world.emailSender.sent[0]?.text).toContain('the customer has received no answer');
+    expect(world.notifier.inserted).toHaveLength(0);
+    expect(repository.outboundMessages).toHaveLength(0);
+  });
+
+  it('leaves spam alone, whatever it says', async () => {
+    const world = createWorld({ status: 'spam' });
+    const service = new WhatsAppAutoReplyService(
+      new FakeAutoReplyRepository({ state: { status: 'spam' } }),
+      { autoReplyEnabled: true, escalation: world.service },
+    );
+
+    await service.handleInboundMessage({ ...baseInput(), text: 'URGENT!!! you won an iPhone' });
+
+    expect(world.repository.conversations.get('tenant_1:conversation_1')?.status).toBe('spam');
+    expect(world.emailSender.sent).toHaveLength(0);
+  });
+
+  it('says that it is an AI in the notice too, once a day', async () => {
+    const world = createWorld();
+    const service = new WhatsAppAutoReplyService(new FakeAutoReplyRepository(), {
+      autoReplyEnabled: true,
+      escalation: world.service,
+    });
+    await service.handleInboundMessage({ ...baseInput(), text: 'I cannot breathe' });
+
+    const later = createWorld();
+    const laterService = new WhatsAppAutoReplyService(
+      new FakeAutoReplyRepository({ state: { lastAiReplyAt: occurredAt } }),
+      { autoReplyEnabled: true, escalation: later.service },
+    );
+    await laterService.handleInboundMessage({ ...baseInput(), text: 'I cannot breathe' });
+
+    expect(world.notifier.inserted[0]?.content).toMatch(
+      /^Hi, I'm Ava, the AI assistant here\. I have read your message/,
+    );
+    expect(later.notifier.inserted[0]?.content).toMatch(/^I have read your message/);
+  });
+
+  it('writes to an Italian business in Italian when the voice note is empty', async () => {
+    const world = createWorld();
+    const service = new WhatsAppAutoReplyService(new FakeAutoReplyRepository(), {
+      autoReplyEnabled: true,
+      escalation: world.service,
     });
 
-    expect(result).toMatchObject({ analyzed: true, skippedReason: 'guardrail' });
-    expect(log.errors).toHaveLength(1);
-    expect(repository.messageAnalyses).toHaveLength(1);
+    await service.handleInboundMessage({ ...baseInput(), text: '' });
+
+    expect(world.notifier.inserted[0]?.content).toContain('Non sono riuscito ad ascoltare');
   });
 });
 
@@ -370,16 +515,17 @@ function createWorld(conversationOverrides: Partial<EscalationConversationSnapsh
   const emailSender = new FakeEmailSender();
   const notifier = new FakeCustomerNotifier();
   const log = new FakeLogger();
+  const clock = { now: escalatedAt };
   const service = new EscalationService({
     repository,
     emailSender,
     customerNotifier: notifier,
     log,
-    appUrl: 'https://app.ambrogio.test/',
-    now: () => escalatedAt,
+    appUrl: 'https://app.example.test/',
+    now: () => clock.now,
   });
 
-  return { repository, emailSender, notifier, log, service };
+  return { repository, emailSender, notifier, log, clock, service };
 }
 
 class FakeEscalationRepository implements EscalationRepository {
@@ -405,6 +551,7 @@ class FakeEscalationRepository implements EscalationRepository {
       status: 'active',
       customerIdentifier: '393331112233',
       customerName: 'Giulia Bianchi',
+      emergencyAlertedAt: null,
       ...overrides,
     };
     this.conversations.set(`${conversation.tenantId}:${conversation.conversationId}`, conversation);
@@ -442,6 +589,16 @@ class FakeEscalationRepository implements EscalationRepository {
     this.conversations.set(key, { ...current, status: 'escalated' });
 
     return true;
+  }
+
+  async recordEmergencyAlert(input: {
+    tenantId: string;
+    conversationId: string;
+    alertedAt: Date;
+  }): Promise<void> {
+    const key = `${input.tenantId}:${input.conversationId}`;
+    const current = this.conversations.get(key)!;
+    this.conversations.set(key, { ...current, emergencyAlertedAt: input.alertedAt });
   }
 
   async getTenantEscalationContact(tenantId: string): Promise<EscalationTenantContact> {
@@ -488,8 +645,9 @@ class FakeCustomerNotifier implements EscalationCustomerNotifier {
     this.inserted.push(input);
 
     return {
-      messageId: this.insertCreated ? `outbound_${this.inserted.length}` : null,
+      messageId: `outbound_${this.inserted.length}`,
       created: this.insertCreated,
+      content: input.content,
     };
   }
 
@@ -521,9 +679,8 @@ class FakeLogger {
 }
 
 /**
- * Registra le uscite dell'auto-reply separatamente da quelle dell'escalation:
- * e' l'unico modo per distinguere "il cliente ha ricevuto la risposta AI" da
- * "il cliente ha ricevuto l'avviso di escalation".
+ * Keeps the replies apart from the handoff notices. Otherwise a test could not
+ * tell which of the two the customer received.
  */
 class FakeAutoReplyRepository implements WhatsAppAutoReplyRepository {
   readonly messageAnalyses: UpdateInboundMessageAnalysisInput[] = [];
@@ -536,12 +693,25 @@ class FakeAutoReplyRepository implements WhatsAppAutoReplyRepository {
     aiCostCentsDelta?: number;
   }> = [];
 
+  constructor(
+    private readonly setup: {
+      state?: Partial<ConversationReplyState>;
+      config?: Partial<TenantMessagingConfig>;
+      optedOut?: boolean;
+    } = {},
+  ) {}
+
+  async getConversationReplyState(): Promise<ConversationReplyState> {
+    return conversationReplyState(this.setup.state);
+  }
+
   async getTenantMessagingConfig(): Promise<TenantMessagingConfig> {
     return {
-      assistantName: 'Ambrogio',
+      assistantName: 'Ava',
       aiDisclosureEnabled: true,
       autoReplyEnabled: true,
       defaultLocale: 'it-IT',
+      ...this.setup.config,
     };
   }
 
@@ -550,7 +720,7 @@ class FakeAutoReplyRepository implements WhatsAppAutoReplyRepository {
   }
 
   async isCustomerOptedOut(): Promise<boolean> {
-    return false;
+    return this.setup.optedOut ?? false;
   }
 
   async insertOutboundMessage(
@@ -561,6 +731,7 @@ class FakeAutoReplyRepository implements WhatsAppAutoReplyRepository {
     return {
       messageId: `auto_reply_${this.outboundMessages.length}`,
       created: true,
+      content: input.content,
     };
   }
 

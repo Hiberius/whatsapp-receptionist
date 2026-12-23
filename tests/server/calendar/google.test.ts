@@ -52,7 +52,7 @@ describe('GoogleCalendarProvider', () => {
     ]);
   });
 
-  it('creates Google Calendar events with Ambrogio metadata', async () => {
+  it('creates Google Calendar events with the ids that lead back to the appointment', async () => {
     const fetcher = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
       jsonResponse({
         id: 'event_1',
@@ -67,8 +67,8 @@ describe('GoogleCalendarProvider', () => {
       }),
       appointmentId: 'appointment_1',
       tenantId: 'tenant_1',
-      summary: 'Studio Ambrogio: Prima visita - Mario Rossi',
-      description: 'Prenotazione creata da Ambrogio.ai',
+      summary: 'Northlight Dental: First visit - Anna Reed',
+      description: 'Booked on WhatsApp',
       start: new Date('2026-04-27T09:00:00.000Z'),
       end: new Date('2026-04-27T09:30:00.000Z'),
       timezone: 'UTC',
@@ -85,11 +85,11 @@ describe('GoogleCalendarProvider', () => {
     );
     const body = JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body));
     expect(body).toMatchObject({
-      summary: 'Studio Ambrogio: Prima visita - Mario Rossi',
+      summary: 'Northlight Dental: First visit - Anna Reed',
       transparency: 'opaque',
       extendedProperties: {
         private: {
-          source: 'ambrogio.ai',
+          source: 'whatsapp-receptionist',
           tenantId: 'tenant_1',
           appointmentId: 'appointment_1',
           customerPhone: '393331112233',
@@ -114,7 +114,7 @@ describe('GoogleCalendarProvider', () => {
       eventId: 'event_1',
       appointmentId: 'appointment_1',
       tenantId: 'tenant_1',
-      summary: 'Studio Ambrogio: Prima visita - Mario Rossi',
+      summary: 'Northlight Dental: First visit - Anna Reed',
       start: new Date('2026-04-27T10:00:00.000Z'),
       end: new Date('2026-04-27T10:30:00.000Z'),
       timezone: 'UTC',

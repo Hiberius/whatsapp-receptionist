@@ -1,5 +1,4 @@
-// Fatto da Claude Code l'8 maggio 2026.
-// Test del MagicLinkService.
+// MagicLinkService
 
 import { describe, expect, it, vi } from 'vitest';
 
@@ -8,7 +7,7 @@ import { type MagicLinkSender, MagicLinkService, normalizeEmail } from '@/server
 describe('MagicLinkService', () => {
   it('calls sender with normalized email and configured redirect', async () => {
     const sender = new FakeSender();
-    const service = new MagicLinkService(sender, 'https://app.ambrogio.test/auth/callback');
+    const service = new MagicLinkService(sender, 'https://app.example.test/auth/callback');
 
     const result = await service.request({
       email: '  Mario@Example.IT ',
@@ -19,7 +18,7 @@ describe('MagicLinkService', () => {
     expect(sender.calls).toEqual([
       {
         email: 'mario@example.it',
-        redirectTo: 'https://app.ambrogio.test/auth/callback',
+        redirectTo: 'https://app.example.test/auth/callback',
       },
     ]);
   });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { LlmDomainReplyGenerator, type DomainReplyInput } from '@/server/ai/domain-reply';
+import { LlmDomainReplyGenerator } from '@/server/ai/domain-reply';
 import type { AiRuntimeContext } from '@/server/ai/context';
 import type { LlmClient, LlmCompletionInput } from '@/server/ai/llm';
 
@@ -11,7 +11,7 @@ describe('LlmDomainReplyGenerator', () => {
 
     const result = await generator.generate({
       text: 'Quanto costa igiene?',
-      assistantName: 'Ambrogio',
+      assistantName: 'Ava',
       locale: 'it-IT',
       classification: {
         intent: 'pricing_question',
@@ -28,7 +28,7 @@ describe('LlmDomainReplyGenerator', () => {
         aiEngine: {
           feature: 'domain_reply',
           totalTokens: 32,
-          costCents: 1,
+          costCents: 0.032,
         },
         aiContext: {
           activePromptId: 'prompt_1',
@@ -69,7 +69,7 @@ class RecordingLlmClient implements LlmClient {
         replyText: 'La seduta di igiene va confermata dallo studio.',
         handoffReason: null,
       }),
-      model: ['clau', 'de-sonnet-4-20250514'].join(''),
+      model: 'claude-opus-5-6',
       inputTokens: 20,
       outputTokens: 12,
       stopReason: 'end_turn',

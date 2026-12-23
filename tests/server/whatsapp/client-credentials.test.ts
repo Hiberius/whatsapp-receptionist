@@ -17,12 +17,12 @@ const ENCRYPTION_KEY = 'test-secret-with-at-least-32-characters';
 const API_URL = 'https://waba-v2.360dialog.io';
 const now = new Date('2026-04-25T08:00:00.000Z');
 
-describe('credenziali WhatsApp per tenant', () => {
+describe('WhatsApp credentials, one set per business', () => {
   beforeEach(() => {
     process.env.INTEGRATION_CREDENTIALS_ENCRYPTION_KEY = ENCRYPTION_KEY;
   });
 
-  it('invia il job di ogni tenant con la chiave di quel tenant', async () => {
+  it('sends the job of each business with the key of that business', async () => {
     const store = new FakeCredentialsStore({
       tenant_a: 'key_tenant_a',
       tenant_b: 'key_tenant_b',
@@ -44,7 +44,7 @@ describe('credenziali WhatsApp per tenant', () => {
     expect(store.tenantIds).toEqual(['tenant_a', 'tenant_b']);
   });
 
-  it('non decifra di nuovo la credenziale per i job successivi dello stesso tenant', async () => {
+  it('decrypts the key once for the following jobs of the same business', async () => {
     const store = new FakeCredentialsStore({ tenant_a: 'key_tenant_a' });
     const provider = new RecordingWhatsAppProvider();
     const repository = new FakeOutboxRepository([
@@ -65,7 +65,7 @@ describe('credenziali WhatsApp per tenant', () => {
     expect(store.tenantIds).toEqual(['tenant_a']);
   });
 
-  it('rilegge la credenziale quando la voce in cache è scaduta', async () => {
+  it('reads the key again when the cached one expires', async () => {
     const store = new FakeCredentialsStore({ tenant_a: 'key_tenant_a' });
     let clock = 1_000;
     const resolver = new TenantWhatsAppCredentialsResolver(store, {
@@ -85,7 +85,7 @@ describe('credenziali WhatsApp per tenant', () => {
     expect(store.tenantIds).toEqual(['tenant_a', 'tenant_a']);
   });
 
-  it('ricade sulla chiave globale con un warning quando il tenant non ha integrazione', async () => {
+  it('uses the global key, with a warning, for a business without its own', async () => {
     const store = new FakeCredentialsStore({});
     const warnings: Array<{ context: Record<string, unknown>; message: string }> = [];
     const resolver = new TenantWhatsAppCredentialsResolver(store, {
@@ -97,17 +97,17 @@ describe('credenziali WhatsApp per tenant', () => {
       },
     });
 
-    const credentials = await resolver.resolve('tenant_senza_integrazione');
+    const credentials = await resolver.resolve('tenant_without_integration');
 
     expect(credentials).toEqual({ apiKey: 'legacy_global_key', source: 'global' });
     expect(warnings).toHaveLength(1);
     expect(warnings[0]?.context).toMatchObject({
-      tenantId: 'tenant_senza_integrazione',
+      tenantId: 'tenant_without_integration',
       hasIntegration: false,
     });
   });
 
-  it('non ricade sulla chiave globale quando il tenant ha una propria credenziale', async () => {
+  it('does not use the global key when the business has its own', async () => {
     const store = new FakeCredentialsStore({ tenant_a: 'key_tenant_a' });
     const warnings: string[] = [];
     const resolver = new TenantWhatsAppCredentialsResolver(store, {
@@ -126,7 +126,7 @@ describe('credenziali WhatsApp per tenant', () => {
     expect(warnings).toEqual([]);
   });
 
-  it('fallisce quando non esiste né la credenziale del tenant né quella globale', async () => {
+  it('fails when there is no key at all', async () => {
     const resolver = new TenantWhatsAppCredentialsResolver(new FakeCredentialsStore({}), {
       globalApiKey: '',
     });
@@ -134,7 +134,7 @@ describe('credenziali WhatsApp per tenant', () => {
     await expect(resolver.resolve('tenant_a')).rejects.toBeInstanceOf(AppError);
   });
 
-  it('scarta la credenziale in cache quando il provider la rifiuta', async () => {
+  it('forgets the cached key when the provider refuses it', async () => {
     const store = new FakeCredentialsStore({ tenant_a: 'key_tenant_a' });
     const resolver = new TenantWhatsAppCredentialsResolver(store);
     const senders = new TenantWhatsAppMessageSenderResolver(resolver, {
@@ -173,7 +173,7 @@ function outboxJob(overrides: Partial<ClaimedWhatsAppOutboxJob> = {}): ClaimedWh
     customerServiceWindowExpiresAt: new Date('2026-04-25T08:30:00.000Z'),
     payload: {
       type: 'text',
-      text: { body: 'Ciao, sono Ambrogio', previewUrl: false },
+      text: { body: 'Ciao, sono Ava', previewUrl: false },
       metadata: {},
     },
     attemptCount: 1,
@@ -182,7 +182,7 @@ function outboxJob(overrides: Partial<ClaimedWhatsAppOutboxJob> = {}): ClaimedWh
   };
 }
 
-/** Registra i tenantId richiesti: senza filtro per tenant il test fallisce. */
+/** Keeps the businesses asked for: without the filter the test fails. */
 class FakeCredentialsStore implements WhatsAppCredentialsStore {
   readonly tenantIds: string[] = [];
 
@@ -197,7 +197,7 @@ class FakeCredentialsStore implements WhatsAppCredentialsStore {
   }
 }
 
-/** Registra la chiave inviata al provider per ogni richiesta HTTP. */
+/** Keeps the key sent with every request. */
 class RecordingWhatsAppProvider {
   readonly requests: Array<{ apiKey: string | null; to: unknown }> = [];
 
@@ -222,6 +222,10 @@ class FakeOutboxRepository implements WhatsAppOutboxRepository {
 
   async claimReadyJobs(): Promise<ClaimedWhatsAppOutboxJob[]> {
     return this.jobs;
+  }
+
+  async markSendStarted(): Promise<boolean> {
+    return true;
   }
 
   async markJobSent(input: { jobId: string }): Promise<void> {

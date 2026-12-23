@@ -1,4 +1,5 @@
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
+import { env } from '@/lib/env';
 import { AppError } from '@/lib/errors/app-error';
 import { logger } from '@/lib/logging/logger';
 import { encryptSecret, readCredentialSecret } from '@/server/integrations/credential-encryption';
@@ -7,22 +8,17 @@ import { invalidateWhatsAppCredentials } from './client';
 import { WHATSAPP_PROVIDER } from './webhook-events';
 
 /**
- * Collegamento del numero WhatsApp di un tenant.
- *
- * Prima di questo modulo `resolveTenantByPhoneNumberId` cercava una riga
- * `integrations` con provider `whatsapp_360dialog` che nessuna riga di codice
- * scriveva mai: sette occorrenze del provider nel repository, tutte in
- * lettura. Ogni messaggio in ingresso finiva quindi in `unresolved`, e l'unico
- * modo di attivare un cliente era una INSERT manuale in produzione.
+ * Connects the WhatsApp number of a business. It writes the `integrations` row
+ * that the webhook reads to know who an incoming message is for.
  */
 
 export interface WhatsAppConnectionInput {
   readonly tenantId: string;
-  /** `phone_number_id` del provider: è la chiave con cui il webhook risolve il tenant. */
+  /** The provider's `phone_number_id`: the webhook finds the business by it. */
   readonly phoneNumberId: string;
-  /** Numero in formato leggibile, mostrato in interfaccia. */
+  /** The number as people read it, shown in the app. */
   readonly displayPhoneNumber: string;
-  /** API key del provider per questo numero. Salvata cifrata. */
+  /** The provider's API key for this number. Stored encrypted. */
   readonly apiKey: string;
 }
 
@@ -60,10 +56,9 @@ export interface WhatsAppProvisioningRepository {
 }
 
 /**
- * Notifica che le credenziali di un tenant sono cambiate.
- *
- * Iniettabile perché i test non devono dipendere dalla cache di processo del
- * client WhatsApp, e perché il servizio non deve conoscere chi la usa.
+ * Tells the rest of the app that the credentials changed. Injected so that tests
+ * do not depend on the WhatsApp client's cache, and this service does not have
+ * to know who keeps one.
  */
 export type CredentialsChangedListener = (tenantId: string) => void;
 
@@ -85,21 +80,20 @@ export class WhatsAppProvisioningService {
       throw new AppError('bad_request', 'apiKey is required', { expose: true });
     }
 
-    // Il `phone_number_id` è la chiave con cui il webhook decide a quale tenant
-    // appartiene un messaggio in arrivo. Se due tenant potessero registrare lo
-    // stesso valore, il secondo intercetterebbe le conversazioni del primo:
-    // è un dirottamento cross-tenant, non un conflitto di dati. Il controllo
-    // sta qui perché lo schema non ha un vincolo unique su
-    // (provider, external_account_id).
+    // The webhook decides who a message belongs to by `phone_number_id`. If two
+    // businesses could register the same one, the second would receive the
+    // first one's conversations: a takeover, not a data conflict. It is checked
+    // here because the schema has no unique constraint on (provider,
+    // external_account_id).
     const owner = await this.repository.findByPhoneNumberId(phoneNumberId);
     if (owner && owner.tenant_id !== input.tenantId && owner.status === 'active') {
       logger.warn(
         { tenantId: input.tenantId, conflictingTenantId: owner.tenant_id },
-        'Tentativo di collegare un numero WhatsApp già assegnato a un altro tenant',
+        'Attempt to connect a WhatsApp number that belongs to another business',
       );
-      // Messaggio deliberatamente generico: confermare che il numero esiste
-      // altrove rivelerebbe informazioni sugli altri tenant.
-      throw new AppError('conflict', 'Questo numero risulta già collegato a un altro account.', {
+      // Vague on purpose: confirming that the number exists elsewhere would
+      // reveal something about another business.
+      throw new AppError('conflict', 'This number is already connected to another account.', {
         expose: true,
       });
     }
@@ -114,12 +108,11 @@ export class WhatsAppProvisioningService {
       credentials: { api_key_encrypted: encryptSecret(apiKey) },
     });
 
-    // La cache credenziali ha un TTL di 5 minuti: senza invalidazione esplicita
-    // una chiave appena ruotata resterebbe inutilizzata fino alla scadenza, e
-    // i messaggi in uscita fallirebbero con la vecchia chiave nel frattempo.
+    // Credentials are cached for 5 minutes: without this, outgoing messages
+    // would keep failing with the old key until it expires.
     this.onCredentialsChanged(input.tenantId);
 
-    logger.info({ tenantId: input.tenantId }, 'Numero WhatsApp collegato');
+    logger.info({ tenantId: input.tenantId }, 'WhatsApp number connected');
 
     return toStatus(row);
   }
@@ -138,7 +131,7 @@ export class WhatsAppProvisioningService {
 
     await this.repository.revoke({ tenantId, integrationId: existing.id });
     this.onCredentialsChanged(tenantId);
-    logger.info({ tenantId }, 'Numero WhatsApp scollegato');
+    logger.info({ tenantId }, 'WhatsApp number disconnected');
 
     return DISCONNECTED;
   }
@@ -159,8 +152,11 @@ function toStatus(row: IntegrationRow): WhatsAppConnectionStatus {
     phoneNumberId: row.external_account_id,
     displayPhoneNumber: row.external_display_id,
     status: row.status,
-    // Esponiamo l'esistenza della credenziale, mai il suo valore.
-    hasApiKey: readCredentialSecret(row.credentials, 'api_key') !== null,
+    // Whether there is a key, never the key. A key for the whole install counts:
+    // it is the one the client falls back to.
+    hasApiKey:
+      readCredentialSecret(row.credentials, 'api_key') !== null ||
+      env.WHATSAPP_API_KEY.trim() !== '',
     connectedAt: row.created_at,
   };
 }
@@ -187,9 +183,9 @@ class SupabaseWhatsAppProvisioningRepository implements WhatsAppProvisioningRepo
   }
 
   async findByPhoneNumberId(phoneNumberId: string): Promise<IntegrationRow | null> {
-    // Query cross-tenant deliberata: serve proprio a scoprire se il numero
-    // appartiene già a qualcun altro. È l'unico punto del servizio che non
-    // filtra per tenant, e per questo non restituisce mai la riga al chiamante.
+    // Looks across businesses on purpose: it has to find out whether the number
+    // is already taken. The only query here without a tenant filter, and the
+    // reason the row itself is never returned to the caller.
     const { data, error } = await this.supabase
       .from('integrations')
       .select(SupabaseWhatsAppProvisioningRepository.COLUMNS)

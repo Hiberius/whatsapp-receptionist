@@ -2,6 +2,8 @@
 
 import { useCallback, useState, type FormEvent } from 'react';
 
+import { sendJson } from './send-json';
+
 export type ApiFormStatus = 'idle' | 'submitting' | 'success' | 'error';
 
 export interface ApiFormState {
@@ -9,136 +11,52 @@ export interface ApiFormState {
   readonly message: string | null;
 }
 
-interface ApiErrorEnvelope {
-  ok: false;
-  error: { code: string; message: string };
-}
-
-interface ApiSuccessEnvelope {
-  ok: true;
-  data: unknown;
-}
+export const IDLE_FORM: ApiFormState = { status: 'idle', message: null };
 
 export interface UseApiFormOptions {
-  /** Route API che riceve il POST JSON. */
   readonly endpoint: string;
-  /** Messaggio mostrato al successo, quando non si naviga altrove. */
+  readonly method?: 'POST' | 'PATCH';
   readonly successMessage: string;
-  /** Se valorizzato, al successo naviga qui invece di mostrare il messaggio. */
+  /** Goes here on success instead of showing the message. */
   readonly redirectTo?: string;
-  /**
-   * Trasforma i campi del form nel body JSON.
-   * Default: ogni campo diventa una stringa omonima.
-   */
+  /** Turns the fields into the JSON body. By default each field is a string. */
   readonly buildBody?: (formData: FormData) => unknown;
+  /** Replaces the usual message for some error codes. */
+  readonly messages?: Readonly<Record<string, string>>;
+  /** Keeps what was typed. For settings, where the form shows the saved value. */
+  readonly keepValues?: boolean;
 }
 
 /**
- * Messaggi utente per i codici d'errore dell'API.
- *
- * `jsonHandler` restituisce messaggi pensati per gli sviluppatori e, per gli
- * errori non esposti, il generico "Internal server error": nessuno dei due è
- * adatto a un utente finale.
- */
-const MESSAGE_BY_CODE: Record<string, string> = {
-  rate_limited: 'Troppi tentativi ravvicinati. Riprova tra qualche minuto.',
-  bad_request: 'Alcuni dati non sono validi. Controlla i campi e riprova.',
-  validation_error: 'Alcuni dati non sono validi. Controlla i campi e riprova.',
-  unauthorized: 'Sessione non valida. Effettua di nuovo l’accesso.',
-  forbidden: 'Non hai i permessi per completare questa operazione.',
-  not_found: 'Risorsa non trovata.',
-  conflict: 'Esiste già un account con questi dati.',
-};
-
-const FALLBACK_MESSAGE =
-  'Si è verificato un errore imprevisto. Riprova, e se persiste scrivici da /contact.';
-
-function defaultBuildBody(formData: FormData): Record<string, string> {
-  const body: Record<string, string> = {};
-  for (const [key, value] of formData.entries()) {
-    if (typeof value === 'string') {
-      body[key] = value;
-    }
-  }
-  return body;
-}
-
-function messageFor(payload: unknown, httpStatus: number): string {
-  const envelope = payload as Partial<ApiErrorEnvelope> | null;
-  const code = envelope?.error?.code;
-
-  if (code && MESSAGE_BY_CODE[code]) {
-    return MESSAGE_BY_CODE[code];
-  }
-
-  // Un messaggio esposto dall'API è già stato giudicato mostrabile a monte:
-  // `jsonHandler` sostituisce con un generico tutto ciò che non è `expose`.
-  const exposed = envelope?.error?.message;
-  if (exposed && exposed !== 'Internal server error') {
-    return exposed;
-  }
-
-  if (httpStatus >= 500) {
-    return 'Il servizio non è raggiungibile in questo momento. Riprova tra poco.';
-  }
-
-  return FALLBACK_MESSAGE;
-}
-
-/**
- * Invio di un form verso un'API JSON, con stato osservabile.
- *
- * Le route API del progetto accettano esclusivamente JSON (`readJsonBody` fa
- * `JSON.parse` del raw body): un `<form method="POST">` nativo invia
- * `application/x-www-form-urlencoded` e fallisce sempre. Questo hook mantiene
- * il contratto JSON dell'API e restituisce un errore mostrabile all'utente,
- * invece di far navigare il browser sulla risposta grezza dell'API.
+ * Sends a form as JSON and reports how it went. Our routes only read JSON: a
+ * plain `<form method="POST">` would always be refused, and would leave the
+ * visitor on a page of raw data.
  */
 export function useApiForm(options: UseApiFormOptions): {
   state: ApiFormState;
   onSubmit: (event: FormEvent<HTMLFormElement>) => Promise<void>;
 } {
-  const [state, setState] = useState<ApiFormState>({ status: 'idle', message: null });
+  const [state, setState] = useState<ApiFormState>(IDLE_FORM);
 
   const onSubmit = useCallback(
     async (event: FormEvent<HTMLFormElement>): Promise<void> => {
       event.preventDefault();
 
       const form = event.currentTarget;
-      const formData = new FormData(form);
-      const body = (options.buildBody ?? defaultBuildBody)(formData);
+      const body = (options.buildBody ?? readStrings)(new FormData(form));
 
       setState({ status: 'submitting', message: null });
+      const result = await sendJson(options.endpoint, options.method ?? 'POST', body);
 
-      let response: Response;
-      try {
-        response = await fetch(options.endpoint, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify(body),
-        });
-      } catch {
-        // Fallimento di rete: nessuna risposta, quindi nessun envelope da leggere.
-        setState({
-          status: 'error',
-          message: 'Connessione non riuscita. Controlla la rete e riprova.',
-        });
+      if (!result.ok) {
+        const custom = result.code ? options.messages?.[result.code] : undefined;
+        setState({ status: 'error', message: custom ?? result.message });
         return;
       }
 
-      let payload: unknown = null;
-      try {
-        payload = (await response.json()) as ApiSuccessEnvelope | ApiErrorEnvelope;
-      } catch {
-        payload = null;
+      if (!options.keepValues) {
+        form.reset();
       }
-
-      if (!response.ok) {
-        setState({ status: 'error', message: messageFor(payload, response.status) });
-        return;
-      }
-
-      form.reset();
 
       if (options.redirectTo !== undefined) {
         window.location.assign(options.redirectTo);
@@ -151,4 +69,12 @@ export function useApiForm(options: UseApiFormOptions): {
   );
 
   return { state, onSubmit };
+}
+
+function readStrings(formData: FormData): Record<string, string> {
+  return Object.fromEntries(
+    [...formData.entries()].filter(
+      (entry): entry is [string, string] => typeof entry[1] === 'string',
+    ),
+  );
 }

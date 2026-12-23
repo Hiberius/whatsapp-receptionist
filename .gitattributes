@@ -1,7 +1,7 @@
 # Normalize line endings to LF on check-in, convert to OS native on checkout
 * text=auto eol=lf
 
-# Binary assets — never diff or merge
+# Binary assets: never diff or merge
 *.png  binary
 *.jpg  binary
 *.jpeg binary
@@ -33,5 +33,5 @@
 *.yaml text
 *.sh   text eol=lf
 
-# Lock files — exclude from diffs in PRs (still committed and tracked)
+# Lock files: exclude from diffs in PRs (still committed and tracked)
 package-lock.json -diff

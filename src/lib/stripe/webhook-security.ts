@@ -1,7 +1,5 @@
-// Fatto da Claude Code il 27 aprile 2026.
-// Verifica della signature webhook Stripe con stripe.webhooks.constructEvent.
-// Mappa errori a AppError('webhook_rejected') per non leakare dettagli al
-// client. La chiave webhook viene letta da env e in produzione e' obbligatoria.
+// Checks the webhook signature with stripe.webhooks.constructEvent. Failures
+// become AppError('webhook_rejected'), without details for the caller.
 
 import type Stripe from 'stripe';
 

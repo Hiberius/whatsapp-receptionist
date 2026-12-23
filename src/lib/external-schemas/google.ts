@@ -1,18 +1,11 @@
-// Fatto da Claude Code il 8 maggio 2026.
-//
-// Zod schemas per i payload Google OAuth + Calendar utilizzati dal backend.
-//
-// Tutti gli schemi usano `.passthrough()` perché Google espande i payload con
-// nuovi campi senza preavviso e non vogliamo rifiutare risposte valide solo
-// perché contengono campi extra.
+// Schemas for the Google OAuth and Calendar answers we read. All of them let
+// unknown fields through: Google adds new ones without notice.
 
 import { z } from 'zod';
 
 /**
- * Risposta di /token (sia authorization_code grant che refresh_token grant).
- *
- * Google ritorna `error`/`error_description` quando il grant fallisce, e
- * `access_token`/`refresh_token` quando ha successo. `expires_in` è in secondi.
+ * Answer of /token, for both grant types. A failed grant carries `error` and
+ * `error_description`. `expires_in` is in seconds.
  */
 export const GoogleOAuthTokenResponseSchema = z
   .object({
@@ -30,10 +23,8 @@ export const GoogleOAuthTokenResponseSchema = z
 export type GoogleOAuthTokenResponse = z.infer<typeof GoogleOAuthTokenResponseSchema>;
 
 /**
- * Risposta di /freeBusy.
- *
- * Mappa `calendarId -> { busy: [...] }`. Google può includere `errors[]` se
- * un calendario non è accessibile.
+ * Answer of /freeBusy: `calendarId -> { busy: [...] }`. `errors` is present
+ * when a calendar cannot be read.
  */
 export const GoogleFreeBusyResponseSchema = z
   .object({
@@ -71,12 +62,7 @@ export const GoogleFreeBusyResponseSchema = z
 
 export type GoogleFreeBusyResponse = z.infer<typeof GoogleFreeBusyResponseSchema>;
 
-/**
- * Subset della risposta di POST/PATCH events.
- *
- * Google ritorna molti più campi (start, end, attendees, ecc.) ma noi
- * leggiamo solo `id` e `htmlLink`.
- */
+/** The two fields we read from a created or changed event. */
 export const GoogleCalendarEventResponseSchema = z
   .object({
     id: z.string().optional(),
@@ -86,11 +72,7 @@ export const GoogleCalendarEventResponseSchema = z
 
 export type GoogleCalendarEventResponse = z.infer<typeof GoogleCalendarEventResponseSchema>;
 
-/**
- * Parser sicuro: ritorna lo schema risultato o un fallback "minimal" che
- * preserva i campi unknown originali. Usato per interpretare body JSON
- * semi-strutturati (es. errori).
- */
+/** Parses a loosely structured body, such as an error, keeping unknown fields. */
 function safeParseOrEmpty<T extends z.ZodTypeAny>(schema: T, value: unknown): z.infer<T> {
   const result = schema.safeParse(value);
   return (result.success ? result.data : {}) as z.infer<T>;

@@ -18,6 +18,11 @@ export interface WhatsAppOutboxRepository {
     lockId: string;
     lockTtlSeconds: number;
   }): Promise<ClaimedWhatsAppOutboxJob[]>;
+  /**
+   * Written right before the message leaves. `false` means that the lock expired
+   * and another worker has the job by now: this one must not send it.
+   */
+  markSendStarted(input: { jobId: string; lockId: string }): Promise<boolean>;
   markJobSent(input: {
     jobId: string;
     providerMessageId: string;
@@ -78,6 +83,23 @@ export class SupabaseWhatsAppOutboxRepository implements WhatsAppOutboxRepositor
       attemptCount: job.attempt_count as number,
       maxAttempts: job.max_attempts as number,
     }));
+  }
+
+  async markSendStarted(input: { jobId: string; lockId: string }): Promise<boolean> {
+    const { data, error } = await this.supabase
+      .from('whatsapp_outbox_jobs')
+      .update({ send_started_at: new Date().toISOString() })
+      .eq('id', input.jobId)
+      .eq('status', 'processing')
+      .eq('locked_by', input.lockId)
+      .select('id')
+      .maybeSingle();
+
+    if (error) {
+      throw toRepositoryError('Failed to start sending a WhatsApp outbox job', error);
+    }
+
+    return data !== null;
   }
 
   async markJobSent(input: {

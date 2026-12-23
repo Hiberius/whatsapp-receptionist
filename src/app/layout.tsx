@@ -1,140 +1,52 @@
 import type { Metadata, Viewport } from 'next';
-import { Fraunces, Inter } from 'next/font/google';
-import { headers } from 'next/headers';
+import { Funnel_Display, Funnel_Sans } from 'next/font/google';
 import type { ReactNode } from 'react';
+
+import { MAKER, PRODUCT_NAME, SITE_URL } from '@/lib/brand';
 
 import '@/styles/globals.css';
 
-const inter = Inter({
+const sans = Funnel_Sans({
   subsets: ['latin', 'latin-ext'],
   display: 'swap',
-  preload: true,
-  variable: '--font-inter',
+  variable: '--font-funnel-sans',
 });
 
-const fraunces = Fraunces({
+const display = Funnel_Display({
   subsets: ['latin', 'latin-ext'],
   display: 'swap',
-  preload: true,
-  variable: '--font-fraunces',
-  axes: ['opsz', 'SOFT'],
+  variable: '--font-funnel-display',
 });
 
-const SITE_URL = process.env['NEXT_PUBLIC_SITE_URL'] ?? 'https://ambrogio.ai';
+/**
+ * The CSP allows only scripts that carry the nonce of the request. A page built
+ * ahead of time has none, so the browser would block its scripts and every form
+ * on it would be dead. `next dev` does not show the problem.
+ */
+export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
-  title: {
-    default: 'Ambrogio.ai — AI Receptionist Italia per studi e PMI',
-    template: '%s · Ambrogio.ai',
-  },
-  description:
-    'WhatsApp, voce, prenotazioni automatiche. Niente più chiamate perse, niente clienti persi. Setup in 24h.',
-  applicationName: 'Ambrogio.ai',
-  authors: [{ name: 'Ambrogio.ai Team', url: SITE_URL }],
-  creator: 'Ambrogio.ai Team',
-  publisher: 'Ambrogio.ai',
-  generator: 'Next.js',
-  keywords: [
-    'AI receptionist Italia',
-    'reception virtuale',
-    'WhatsApp business automatico',
-    'prenotazioni automatiche',
-    'AI per studi dentistici',
-    'AI per estetisti',
-    'AI per palestre',
-    'studi professionali',
-    'Italia',
-    'GDPR',
-  ],
+  title: { default: PRODUCT_NAME, template: `%s · ${PRODUCT_NAME}` },
+  description: 'An open-source AI receptionist for WhatsApp.',
+  applicationName: PRODUCT_NAME,
+  authors: [{ name: MAKER.name, url: 'https://generationl.agency' }],
   formatDetection: { telephone: false, email: false, address: false },
-  openGraph: {
-    type: 'website',
-    locale: 'it_IT',
-    url: SITE_URL,
-    siteName: 'Ambrogio.ai',
-  },
-  twitter: {
-    card: 'summary_large_image',
-    site: '@ambrogio_ai',
-    creator: '@ambrogio_ai',
-  },
-  alternates: {
-    canonical: '/',
-    languages: {
-      'it-IT': SITE_URL,
-      'x-default': SITE_URL,
-    },
-    types: {
-      'application/rss+xml': `${SITE_URL}/changelog/feed.xml`,
-    },
-  },
-  appleWebApp: {
-    capable: true,
-    title: 'Ambrogio.ai',
-    statusBarStyle: 'default',
-  },
-  other: {
-    'msapplication-TileColor': '#0d766e',
-  },
+  openGraph: { type: 'website', siteName: PRODUCT_NAME, locale: 'en_US' },
+  twitter: { card: 'summary_large_image' },
 };
 
 export const viewport: Viewport = {
-  themeColor: '#0d766e',
+  themeColor: '#f6f4f1',
   colorScheme: 'light',
-  width: 'device-width',
-  initialScale: 1,
-  maximumScale: 5,
 };
 
-const websiteSchema = {
-  '@context': 'https://schema.org',
-  '@type': 'WebSite',
-  '@id': `${SITE_URL}#website`,
-  name: 'Ambrogio.ai',
-  url: SITE_URL,
-  inLanguage: 'it-IT',
-  publisher: { '@id': `${SITE_URL}#organization` },
-  potentialAction: {
-    '@type': 'SearchAction',
-    target: {
-      '@type': 'EntryPoint',
-      urlTemplate: `${SITE_URL}/help?q={search_term_string}`,
-    },
-    'query-input': 'required name=search_term_string',
-  },
-};
-
-export default async function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
-  const headerList = await headers();
-  const nonce = headerList.get('x-nonce') ?? undefined;
-
+export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
   return (
-    <html lang="it" className={`${inter.variable} ${fraunces.variable}`}>
-      <head>
-        <link rel="preconnect" href="https://api.anthropic.com" />
-        <link rel="dns-prefetch" href="https://api.stripe.com" />
-        <link rel="dns-prefetch" href="https://api.elevenlabs.io" />
-        <link rel="dns-prefetch" href="https://graph.facebook.com" />
-        <link rel="me" href="https://twitter.com/ambrogio_ai" />
-        <link rel="me" href="https://linkedin.com/company/ambrogio-ai" />
-        <link rel="alternate" hrefLang="it-IT" href={SITE_URL} />
-        <link rel="alternate" hrefLang="x-default" href={SITE_URL} />
-        <meta name="author" content="Ambrogio.ai Team" />
-        <meta name="application-name" content="Ambrogio.ai" />
-        <meta name="apple-mobile-web-app-title" content="Ambrogio.ai" />
-        <meta name="apple-mobile-web-app-capable" content="yes" />
-        <meta name="msapplication-TileColor" content="#0d766e" />
-        <meta name="format-detection" content="telephone=no" />
-        <script
-          type="application/ld+json"
-          nonce={nonce}
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(websiteSchema) }}
-        />
-      </head>
-      <body data-csp-nonce={nonce}>
+    <html lang="en" className={`${sans.variable} ${display.variable}`}>
+      <body>
         <a href="#main" className="skip-link">
-          Salta al contenuto
+          Skip to the content
         </a>
         {children}
       </body>

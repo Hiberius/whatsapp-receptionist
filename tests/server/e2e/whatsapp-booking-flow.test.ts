@@ -1,8 +1,8 @@
-/* eslint-disable no-restricted-syntax -- E2E test fixtures: i fake
-AppointmentBookingService vengono castati per soddisfare la firma del tipo,
-senza necessità di validazione runtime in test. */
+/* eslint-disable no-restricted-syntax -- the fake booking service is cast to its type */
 
 import { describe, expect, it } from 'vitest';
+
+import { conversationReplyState } from '../../helpers/conversation-reply-state';
 
 import { RuleBasedIntentClassifier } from '@/server/ai/intent-router';
 import { ReplyOrchestrator } from '@/server/ai/reply-orchestrator';
@@ -10,6 +10,7 @@ import {
   BookingBridgeService,
   type BookingBridgeRepository,
   type BookingServiceOption,
+  type BookingBridgeReply,
   type ConversationBookingState,
   type CustomerAppointmentForBridge,
 } from '@/server/ai/booking-bridge';
@@ -51,6 +52,7 @@ import type {
   RescheduleAppointmentInput,
 } from '@/server/appointments/booking';
 import type {
+  ConversationReplyState,
   EnqueueOutboundMessageInput,
   EnqueueOutboundMessageResult,
   EnqueueVoiceProcessingJobInput,
@@ -102,7 +104,7 @@ describe('WhatsApp backend booking E2E flow', () => {
       context,
     );
 
-    expect(lastOutboundText(repository)).toContain('Ho trovato questi slot');
+    expect(lastOutboundText(repository)).toContain('Ho trovato questi orari');
     expect(repository.bookingState()).toMatchObject({
       status: 'slots_proposed',
     });
@@ -152,12 +154,17 @@ describe('WhatsApp backend booking E2E flow', () => {
 
     await webhook.processPayload(textPayload('wamid.cancel.ask', 'annulla appuntamento'), context);
 
+    expect(repository.appointments[0]).toMatchObject({ status: 'confirmed' });
+    expect(lastOutboundText(repository)).toContain('Rispondi sì per confermare');
+
+    await webhook.processPayload(textPayload('wamid.cancel.confirm', 'sì'), context);
+
     expect(repository.appointments[0]).toMatchObject({
       appointmentId: 'appointment_1',
       status: 'cancelled',
     });
     expect(lastOutboundText(repository)).toContain('ho annullato');
-    expect(repository.outboxJobs).toHaveLength(6);
+    expect(repository.outboxJobs).toHaveLength(7);
     expect(repository.messageAnalyses.map((item) => item.intent)).toEqual([
       'booking_request',
       'other',
@@ -165,8 +172,9 @@ describe('WhatsApp backend booking E2E flow', () => {
       'booking_request',
       'other',
       'cancellation_request',
+      'other',
     ]);
-    expect(repository.usageIncrements.filter((item) => item.messagesDelta === 1)).toHaveLength(12);
+    expect(repository.usageIncrements.filter((item) => item.messagesDelta === 1)).toHaveLength(14);
   });
 
   it('books an appointment from a WhatsApp voice transcript', async () => {
@@ -214,13 +222,13 @@ describe('WhatsApp backend booking E2E flow', () => {
     expect(repository.messageTranscripts[0]).toMatchObject({
       transcriptText: 'Vorrei prenotare una prima visita domani mattina',
       transcriptLanguage: 'it',
-      mediaUri: 'supabase://ambrogio-media/tenant_1/voice/message_1/media_audio_1.ogg',
+      mediaUri: 'supabase://whatsapp-media/tenant_1/voice/message_1/media_audio_1.ogg',
     });
     expect(repository.completedVoiceEvents[0]).toMatchObject({
       voiceEventId: 'voice_event_1',
       audioDurationSecs: 4.2,
     });
-    expect(lastOutboundText(repository)).toContain('Ho trovato questi slot');
+    expect(lastOutboundText(repository)).toContain('Ho trovato questi orari');
     expect(repository.bookingState()).toMatchObject({
       status: 'slots_proposed',
     });
@@ -291,6 +299,7 @@ class InMemoryWhatsAppBookingRepository
     BookingBridgeRepository,
     WhatsAppVoiceRepository
 {
+  replyState: ConversationReplyState = conversationReplyState();
   readonly tenants = new Map<string, TenantResolution>([
     [
       phoneNumberId,
@@ -304,7 +313,7 @@ class InMemoryWhatsAppBookingRepository
     [
       tenantId,
       {
-        assistantName: 'Ambrogio',
+        assistantName: 'Ava',
         aiDisclosureEnabled: true,
         autoReplyEnabled: true,
         defaultLocale: 'it-IT',
@@ -399,12 +408,12 @@ class InMemoryWhatsAppBookingRepository
   async insertInboundMessage(
     input: InsertInboundMessageInput,
   ): Promise<InsertInboundMessageResult> {
-    const duplicate = this.inboundMessages.some(
+    const existing = this.inboundMessages.findIndex(
       (message) => message.tenantId === input.tenantId && message.externalId === input.externalId,
     );
 
-    if (duplicate) {
-      return { messageId: null, created: false };
+    if (existing >= 0) {
+      return { messageId: `inbound_${existing + 1}`, created: false };
     }
 
     this.inboundMessages.push(input);
@@ -424,10 +433,14 @@ class InMemoryWhatsAppBookingRepository
     this.messageAnalyses.push(input);
   }
 
+  async getConversationReplyState(): Promise<ConversationReplyState> {
+    return this.replyState;
+  }
+
   async getTenantMessagingConfig(inputTenantId: string): Promise<TenantMessagingConfig> {
     return (
       this.tenantConfigs.get(inputTenantId) ?? {
-        assistantName: 'Ambrogio',
+        assistantName: 'Ava',
         aiDisclosureEnabled: true,
         autoReplyEnabled: false,
         defaultLocale: 'it-IT',
@@ -454,12 +467,16 @@ class InMemoryWhatsAppBookingRepository
   async insertOutboundMessage(
     input: InsertOutboundMessageInput,
   ): Promise<InsertOutboundMessageResult> {
-    const duplicate = this.outboundMessages.some(
+    const existing = this.outboundMessages.findIndex(
       (message) => message.tenantId === input.tenantId && message.externalId === input.externalId,
     );
 
-    if (duplicate) {
-      return { messageId: null, created: false };
+    if (existing >= 0) {
+      return {
+        messageId: `outbound_${existing + 1}`,
+        created: false,
+        content: this.outboundMessages[existing]?.content ?? '',
+      };
     }
 
     this.outboundMessages.push(input);
@@ -467,6 +484,7 @@ class InMemoryWhatsAppBookingRepository
     return {
       messageId: `outbound_${this.outboundMessages.length}`,
       created: true,
+      content: input.content,
     };
   }
 
@@ -616,19 +634,24 @@ class InMemoryWhatsAppBookingRepository
     return state;
   }
 
-  async saveConversationBookingState(input: { state: ConversationBookingState }): Promise<void> {
-    const conversation = this.requireConversation();
-    conversation.metadata = {
-      ...conversation.metadata,
-      ambrogioBooking: input.state,
-    };
+  private readonly answers = new Map<string, BookingBridgeReply>();
+
+  async getEarlierReply(input: { messageId: string }): Promise<BookingBridgeReply | null> {
+    return this.answers.get(input.messageId) ?? null;
   }
 
-  async clearConversationBookingState(): Promise<void> {
+  async saveConversationBookingState(input: {
+    state: ConversationBookingState | null;
+    answered: { messageId: string; reply: BookingBridgeReply };
+  }): Promise<void> {
     const conversation = this.requireConversation();
     const metadata = { ...conversation.metadata };
-    delete metadata.ambrogioBooking;
-    conversation.metadata = metadata;
+    delete metadata.bookingState;
+    conversation.metadata = {
+      ...metadata,
+      ...(input.state ? { bookingState: input.state } : {}),
+    };
+    this.answers.set(input.answered.messageId, input.answered.reply);
   }
 
   async listCustomerAppointments(input: {
@@ -653,7 +676,7 @@ class InMemoryWhatsAppBookingRepository
   }
 
   bookingState(): ConversationBookingState | null {
-    const value = this.requireConversation().metadata.ambrogioBooking;
+    const value = this.requireConversation().metadata.bookingState;
 
     return typeof value === 'object' && value !== null ? (value as ConversationBookingState) : null;
   }
@@ -881,9 +904,9 @@ class InMemoryTenantMediaStorage implements TenantMediaStorage {
     this.uploads.push(input);
 
     return {
-      bucket: 'ambrogio-media',
+      bucket: 'whatsapp-media',
       path: `${input.tenantId}/voice/${input.messageId}/${input.mediaId}.ogg`,
-      uri: `supabase://ambrogio-media/${input.tenantId}/voice/${input.messageId}/${input.mediaId}.ogg`,
+      uri: `supabase://whatsapp-media/${input.tenantId}/voice/${input.messageId}/${input.mediaId}.ogg`,
     };
   }
 }

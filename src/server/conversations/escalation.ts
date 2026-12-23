@@ -1,26 +1,27 @@
 /**
- * Escalation a operatore umano.
+ * Handing a conversation over to a person. Three effects, most important first:
  *
- * Tre effetti, in quest'ordine e con priorita' decrescente:
- * 1. `conversations.status = 'escalated'` — l'unico effetto che deve riuscire;
- * 2. avviso WhatsApp al cliente — in un momento sensibile il silenzio e' il danno peggiore;
- * 3. email all'indirizzo `tenant_config.human_escalation_email`, con abbastanza
- *    contesto da poter agire senza aprire la dashboard.
+ * 1. `conversations.status = 'escalated'`, the only one that has to succeed;
+ * 2. a WhatsApp message to the customer, because silence is the worst answer at
+ *    a delicate moment;
+ * 3. an email to `tenant_config.human_escalation_email`, with enough context to
+ *    act without opening the dashboard.
  *
- * 2 e 3 sono effetti collaterali: se falliscono vengono loggati e assorbiti.
- * Una escalation registrata e non notificata resta recuperabile dall'inbox;
- * una escalation non registrata e' persa per sempre.
- *
- * L'email viene composta qui e non in `notifications/email-templates.ts` perche'
- * il suo corpo dipende da cosa e' realmente successo (se il cliente ha gia'
- * ricevuto una risposta, se l'avviso e' partito): e' un rendering condizionale
- * sull'esito, non un template statico.
+ * If 2 or 3 fail they are logged and the handoff stands: it can still be found
+ * in the inbox. A handoff that was never recorded is lost for good.
  */
 
 import { z } from 'zod';
 
 import { env } from '@/lib/env';
 import { AppError } from '@/lib/errors/app-error';
+import {
+  DEFAULT_LOCALE,
+  DEFAULT_TIMEZONE,
+  detectLanguage,
+  languageFromLocale,
+  type SupportedLanguage,
+} from '@/lib/i18n/language';
 import { logger } from '@/lib/logging/logger';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import type { ConversationChannel, ConversationStatus } from '@/server/conversations/inbox';
@@ -30,6 +31,7 @@ import {
   type EmailSender,
   type MailerLogger,
 } from '@/server/notifications/mailer';
+import { messagesFor, withDisclosure } from '@/server/messages';
 import type {
   EnqueueOutboundMessageInput,
   EnqueueOutboundMessageResult,
@@ -37,13 +39,15 @@ import type {
   InsertOutboundMessageResult,
 } from '@/server/whatsapp/repository';
 
-// ---------- Contratto ----------
+// ---------- Contract ----------
 
 export type EscalationReason =
   | 'sensitive_handoff'
   | 'empty_voice_transcript'
   | 'low_voice_transcript_confidence'
-  | 'human_handoff_intent';
+  | 'human_handoff_intent'
+  /** The model, or the booking flow, could not go on without a person. */
+  | 'ai_requested_handoff';
 
 export const escalateConversationInputSchema = z
   .object({
@@ -58,12 +62,18 @@ export const escalateConversationInputSchema = z
       'empty_voice_transcript',
       'low_voice_transcript_confidence',
       'human_handoff_intent',
+      'ai_requested_handoff',
     ]),
-    /**
-     * `true` quando l'auto-reply ha gia' accodato un messaggio per il cliente:
-     * in quel caso l'avviso di escalation sarebbe un secondo messaggio ravvicinato.
-     */
+    /** `true` when a reply is already on its way: a second message would be too much. */
     aiReplied: z.boolean(),
+    /** `false` when automatic messages are off for this business or this customer. */
+    mayWriteToCustomer: z.boolean().optional(),
+    /** The name to sign with, when the notice is the first thing the AI writes. */
+    introduceAs: z.string().nullable().optional(),
+    /** Tenant locale: used when the message does not reveal the customer's language. */
+    locale: z.string().optional(),
+    /** What the AI could not solve, in its own words. */
+    detail: z.string().optional(),
   })
   .strict();
 
@@ -82,10 +92,7 @@ export type EscalationResult = {
   email: EscalationNotificationOutcome;
 };
 
-/**
- * Porta usata dai chiamanti (auto-reply WhatsApp e futuri canali).
- * Serve a tenere fuori dai loro test la classe concreta, che ha stato privato.
- */
+/** What callers depend on, so their tests do not need the concrete class. */
 export interface ConversationEscalator {
   escalate(input: EscalateConversationInput): Promise<EscalationResult>;
 }
@@ -97,6 +104,8 @@ export type EscalationConversationSnapshot = {
   status: ConversationStatus;
   customerIdentifier: string;
   customerName: string | null;
+  /** When the last email about an emergency left. */
+  emergencyAlertedAt: Date | null;
 };
 
 export type EscalationTenantContact = {
@@ -110,19 +119,23 @@ export interface EscalationRepository {
     tenantId: string;
     conversationId: string;
   }): Promise<EscalationConversationSnapshot | null>;
-  /** Ritorna `false` quando nessuna riga e' transitata (conversazione gia' escalated). */
+  /** `false` when no row changed: the conversation was already handed over. */
   markConversationEscalated(input: {
     tenantId: string;
     conversationId: string;
     escalatedAt: Date;
   }): Promise<boolean>;
+  recordEmergencyAlert(input: {
+    tenantId: string;
+    conversationId: string;
+    alertedAt: Date;
+  }): Promise<void>;
   getTenantEscalationContact(tenantId: string): Promise<EscalationTenantContact>;
 }
 
 /**
- * Sottoinsieme del repository WhatsApp necessario per avvisare il cliente.
- * Strutturalmente compatibile con `WhatsAppAutoReplyRepository`, cosi' il
- * chiamante puo' passare il repository che ha gia' in mano.
+ * The part of the WhatsApp repository needed to write to the customer. The
+ * repository used for automatic replies fits, so callers can pass it as it is.
  */
 export interface EscalationCustomerNotifier {
   insertOutboundMessage(input: InsertOutboundMessageInput): Promise<InsertOutboundMessageResult>;
@@ -138,32 +151,67 @@ export type EscalationServiceDependencies = {
   now: () => Date;
 };
 
-// ---------- Testi ----------
+// ---------- Texts ----------
 
-const REASON_LABELS: Record<EscalationReason, string> = {
-  sensitive_handoff: 'Messaggio con segnali sensibili (emergenza, salute, legale o sicurezza)',
-  empty_voice_transcript: 'Messaggio vocale non trascrivibile',
-  low_voice_transcript_confidence: 'Trascrizione del messaggio vocale poco affidabile',
-  human_handoff_intent: 'Il cliente ha chiesto di parlare con una persona',
+const REASON_LABELS: Record<EscalationReason, { full: string; short: string }> = {
+  sensitive_handoff: {
+    full: 'Sensitive message (emergency, health, legal or safety signals)',
+    short: 'sensitive message',
+  },
+  empty_voice_transcript: {
+    full: 'Voice note that could not be transcribed',
+    short: 'unreadable voice note',
+  },
+  low_voice_transcript_confidence: {
+    full: 'Voice note with an unreliable transcript',
+    short: 'unclear voice note',
+  },
+  human_handoff_intent: {
+    full: 'The customer asked to talk to a person',
+    short: 'asked for a person',
+  },
+  ai_requested_handoff: {
+    full: 'The AI was not sure how to answer and asked for a person',
+    short: 'AI needs help',
+  },
 };
 
-const CUSTOMER_NOTICES: Record<EscalationReason, string> = {
-  sensitive_handoff:
-    'Ho letto il tuo messaggio e ho avvisato subito una persona dello studio: ti ricontatta appena possibile. Se si tratta di un’emergenza medica chiama il 112.',
-  empty_voice_transcript:
-    'Non sono riuscito ad ascoltare il tuo messaggio vocale. Ho avvisato una persona dello studio: ti ricontatta appena possibile.',
-  low_voice_transcript_confidence:
-    'Non sono riuscito a capire bene il tuo messaggio vocale. Ho avvisato una persona dello studio: ti ricontatta appena possibile.',
-  human_handoff_intent:
-    'Ho passato la tua richiesta a una persona dello studio: ti ricontatta appena possibile.',
-};
+function customerNoticeFor(reason: EscalationReason, language: SupportedLanguage): string {
+  const { escalation } = messagesFor(language);
+
+  switch (reason) {
+    case 'sensitive_handoff':
+      return escalation.sensitive;
+    case 'empty_voice_transcript':
+      return escalation.voiceEmpty;
+    case 'low_voice_transcript_confidence':
+      return escalation.voiceUnclear;
+    case 'human_handoff_intent':
+    case 'ai_requested_handoff':
+      return escalation.askedForHuman;
+  }
+}
 
 const EMAIL_SUBJECT_MAX_LENGTH = 200;
 const EMAIL_MESSAGE_MAX_LENGTH = 2000;
-const BRAND_TEAL = '#0d766e';
-const BRAND_MUTED = '#5e6b64';
+const PAUSED_NOTE =
+  'The AI stays silent in this conversation until you set it back to active in the dashboard.';
+const EMERGENCY_EMAIL_PAUSE_MS = 15 * 60_000;
 
-// ---------- Servizio ----------
+function isEmergency({ reason }: Pick<EscalateConversationInput, 'reason'>): boolean {
+  return reason === 'sensitive_handoff';
+}
+
+const noEmail: EscalationNotificationOutcome = {
+  recipientConfigured: false,
+  attempted: false,
+  delivered: false,
+};
+const BRAND_ACCENT = '#d12d6c';
+const BRAND_MUTED = '#6b6269';
+const BRAND_PAPER = '#f6f4f1';
+
+// ---------- Service ----------
 
 export class EscalationService implements ConversationEscalator {
   constructor(private readonly deps: EscalationServiceDependencies) {}
@@ -193,14 +241,14 @@ export class EscalationService implements ConversationEscalator {
         escalated: false,
         alreadyEscalated: true,
         customerNotified: false,
-        email: { recipientConfigured: false, attempted: false, delivered: false },
+        email: await this.alertAgain(input, conversation),
       };
     }
 
     const escalatedAt = this.deps.now();
-    // La `neq('status','escalated')` nel repository e' la vera barriera contro
-    // due webhook concorrenti sulla stessa conversazione: la lettura sopra
-    // intercetta solo il caso non concorrente.
+    // The real guard against two webhooks arriving together is the
+    // `neq('status','escalated')` in the repository. The read above only covers
+    // the case where they arrive one after the other.
     const transitioned = await this.deps.repository.markConversationEscalated({
       tenantId: input.tenantId,
       conversationId: input.conversationId,
@@ -212,7 +260,7 @@ export class EscalationService implements ConversationEscalator {
         escalated: false,
         alreadyEscalated: true,
         customerNotified: false,
-        email: { recipientConfigured: false, attempted: false, delivered: false },
+        email: noEmail,
       };
     }
 
@@ -228,9 +276,10 @@ export class EscalationService implements ConversationEscalator {
       'Conversation escalated to human operator',
     );
 
-    const customerNotified = input.aiReplied
-      ? false
-      : await this.notifyCustomer(input, conversation, escalatedAt);
+    const customerNotified =
+      input.aiReplied || input.mayWriteToCustomer === false
+        ? false
+        : await this.notifyCustomer(input, conversation, escalatedAt);
     const email = await this.notifyOperator(input, conversation, { customerNotified });
 
     return {
@@ -239,6 +288,23 @@ export class EscalationService implements ConversationEscalator {
       customerNotified,
       email,
     };
+  }
+
+  /**
+   * Somebody may have asked for a call two days ago. If they write about an
+   * emergency now, the first email is not enough. Ten messages about the same
+   * emergency are still one emergency: they must not bury the next customer's.
+   */
+  private async alertAgain(
+    input: EscalateConversationInput,
+    conversation: EscalationConversationSnapshot,
+  ): Promise<EscalationNotificationOutcome> {
+    const sinceLastAlert =
+      this.deps.now().getTime() - (conversation.emergencyAlertedAt?.getTime() ?? 0);
+
+    return isEmergency(input) && sinceLastAlert >= EMERGENCY_EMAIL_PAUSE_MS
+      ? this.notifyOperator(input, conversation, { customerNotified: false })
+      : noEmail;
   }
 
   private async notifyCustomer(
@@ -252,7 +318,12 @@ export class EscalationService implements ConversationEscalator {
       return false;
     }
 
-    const body = CUSTOMER_NOTICES[input.reason];
+    const language = detectLanguage(input.messageText) ?? languageFromLocale(input.locale);
+    const body = withDisclosure(customerNoticeFor(input.reason, language), {
+      assistantName: input.introduceAs ?? '',
+      enabled: Boolean(input.introduceAs),
+      language,
+    });
     const metadata = {
       source: 'escalation_notice',
       reason: input.reason,
@@ -270,17 +341,13 @@ export class EscalationService implements ConversationEscalator {
         metadata,
       });
 
-      if (!outbound.created || !outbound.messageId) {
-        return false;
-      }
-
       const job = await notifier.enqueueOutboundMessage({
         tenantId: input.tenantId,
         messageId: outbound.messageId,
         recipientIdentifier: conversation.customerIdentifier,
         payload: {
           type: 'text',
-          text: { body, previewUrl: false },
+          text: { body: outbound.content, previewUrl: false },
           metadata,
         },
       });
@@ -331,17 +398,41 @@ export class EscalationService implements ConversationEscalator {
       messageText: input.messageText,
       occurredAt: input.occurredAt,
       reason: input.reason,
+      detail: input.detail ?? null,
       aiReplied: input.aiReplied,
       customerNotified: context.customerNotified,
     });
 
     const result = await sendEmailQuietly(message, this.deps.emailSender, this.deps.log);
 
+    if (result.delivered && isEmergency(input)) {
+      await this.recordAlertSafely(input);
+    }
+
     return {
       recipientConfigured: true,
       attempted: true,
       delivered: result.delivered,
     };
+  }
+
+  /**
+   * Only after the email has left: whatever goes wrong before, the next message
+   * tries again. The worst case is one email too many.
+   */
+  private async recordAlertSafely(input: EscalateConversationInput): Promise<void> {
+    try {
+      await this.deps.repository.recordEmergencyAlert({
+        tenantId: input.tenantId,
+        conversationId: input.conversationId,
+        alertedAt: this.deps.now(),
+      });
+    } catch (error) {
+      this.deps.log.error(
+        { err: error, tenantId: input.tenantId, conversationId: input.conversationId },
+        'Failed to record the emergency alert, escalation kept',
+      );
+    }
   }
 
   private async loadContactSafely(tenantId: string): Promise<EscalationTenantContact | null> {
@@ -371,7 +462,7 @@ export function createEscalationService(
   });
 }
 
-// ---------- Rendering email ----------
+// ---------- Email ----------
 
 type EscalationEmailInput = {
   to: string;
@@ -383,6 +474,7 @@ type EscalationEmailInput = {
   messageText: string;
   occurredAt: Date;
   reason: EscalationReason;
+  detail: string | null;
   aiReplied: boolean;
   customerNotified: boolean;
 };
@@ -393,7 +485,8 @@ export function buildEscalationEmail(input: EscalationEmailInput): {
   text: string;
   html: string;
 } {
-  const label = REASON_LABELS[input.reason];
+  const reason = REASON_LABELS[input.reason].full;
+  const label = input.detail ? `${reason}: ${input.detail}` : reason;
   const receivedAt = formatInTimezone(input.occurredAt, input.timezone);
   const customer = input.customerName
     ? `${input.customerName} (${input.customerIdentifier})`
@@ -401,39 +494,39 @@ export function buildEscalationEmail(input: EscalationEmailInput): {
   const excerpt = truncate(input.messageText.trim(), EMAIL_MESSAGE_MAX_LENGTH);
   const statusLine = describeCustomerStatus(input);
   const subject = truncate(
-    `Escalation WhatsApp — ${input.studioName} — ${shortReason(input.reason)}`,
+    `WhatsApp handoff: ${input.studioName}, ${REASON_LABELS[input.reason].short}`,
     EMAIL_SUBJECT_MAX_LENGTH,
   );
 
   const text = [
-    'Una conversazione WhatsApp e stata passata a un operatore umano.',
+    'A WhatsApp conversation needs a person.',
     '',
-    `Motivo: ${label}`,
-    `Cliente: ${customer}`,
-    `Messaggio ricevuto: ${receivedAt}`,
+    `Reason: ${label}`,
+    `Customer: ${customer}`,
+    `Received: ${receivedAt}`,
     '',
-    excerpt.length > 0 ? `"${excerpt}"` : '(nessun testo disponibile)',
+    excerpt.length > 0 ? `"${excerpt}"` : '(no text available)',
     '',
     statusLine,
     '',
-    `Apri la conversazione: ${input.conversationUrl}`,
+    `Open the conversation: ${input.conversationUrl}`,
     '',
-    'La conversazione e ora in stato Escalation nella dashboard Ambrogio.ai.',
+    PAUSED_NOTE,
   ].join('\n');
 
   const html = [
-    `<p><strong>Una conversazione WhatsApp e stata passata a un operatore umano.</strong></p>`,
+    `<p><strong>A WhatsApp conversation needs a person.</strong></p>`,
     `<table cellpadding="6" cellspacing="0" style="border-collapse:collapse;font-size:14px;margin:16px 0;">`,
-    `<tr><td style="color:${BRAND_MUTED};">Motivo:</td><td>${escapeHtml(label)}</td></tr>`,
-    `<tr><td style="color:${BRAND_MUTED};">Cliente:</td><td><strong>${escapeHtml(customer)}</strong></td></tr>`,
-    `<tr><td style="color:${BRAND_MUTED};">Ricevuto:</td><td>${escapeHtml(receivedAt)}</td></tr>`,
+    `<tr><td style="color:${BRAND_MUTED};">Reason:</td><td>${escapeHtml(label)}</td></tr>`,
+    `<tr><td style="color:${BRAND_MUTED};">Customer:</td><td><strong>${escapeHtml(customer)}</strong></td></tr>`,
+    `<tr><td style="color:${BRAND_MUTED};">Received:</td><td>${escapeHtml(receivedAt)}</td></tr>`,
     `</table>`,
-    `<blockquote style="margin:0 0 16px;padding:12px 16px;border-left:3px solid ${BRAND_TEAL};background:#f3f7f5;">${
-      excerpt.length > 0 ? escapeHtml(excerpt) : '<em>nessun testo disponibile</em>'
+    `<blockquote style="margin:0 0 16px;padding:12px 16px;border-radius:8px;background:${BRAND_PAPER};">${
+      excerpt.length > 0 ? escapeHtml(excerpt) : '<em>no text available</em>'
     }</blockquote>`,
     `<p>${escapeHtml(statusLine)}</p>`,
-    `<p><a href="${escapeHtml(input.conversationUrl)}" style="display:inline-block;padding:12px 24px;background:${BRAND_TEAL};color:#fff;text-decoration:none;border-radius:8px;font-weight:600;">Apri la conversazione</a></p>`,
-    `<p style="color:${BRAND_MUTED};font-size:13px;">La conversazione e ora in stato Escalation nella dashboard Ambrogio.ai.</p>`,
+    `<p><a href="${escapeHtml(input.conversationUrl)}" style="display:inline-block;padding:12px 24px;background:${BRAND_ACCENT};color:#fff;text-decoration:none;border-radius:8px;font-weight:600;">Open the conversation</a></p>`,
+    `<p style="color:${BRAND_MUTED};font-size:13px;">${PAUSED_NOTE}</p>`,
   ].join('\n');
 
   return { to: input.to, subject, text, html };
@@ -441,27 +534,14 @@ export function buildEscalationEmail(input: EscalationEmailInput): {
 
 function describeCustomerStatus(input: { aiReplied: boolean; customerNotified: boolean }): string {
   if (input.aiReplied) {
-    return 'L assistente AI ha gia risposto al cliente su questo messaggio.';
+    return 'The AI has already replied to the customer about this message.';
   }
 
   if (input.customerNotified) {
-    return 'Al cliente e stato inviato un avviso che una persona lo ricontattera al piu presto.';
+    return 'The customer has been told that a person will contact them soon.';
   }
 
-  return 'ATTENZIONE: il cliente non ha ricevuto nessuna risposta. Ricontattalo tu al piu presto.';
-}
-
-function shortReason(reason: EscalationReason): string {
-  switch (reason) {
-    case 'sensitive_handoff':
-      return 'messaggio sensibile';
-    case 'empty_voice_transcript':
-      return 'vocale non trascrivibile';
-    case 'low_voice_transcript_confidence':
-      return 'vocale poco chiaro';
-    case 'human_handoff_intent':
-      return 'richiesta operatore';
-  }
+  return 'WARNING: the customer has received no answer. Please contact them as soon as you can.';
 }
 
 // ---------- Repository Supabase ----------
@@ -475,7 +555,9 @@ export class SupabaseEscalationRepository implements EscalationRepository {
   }): Promise<EscalationConversationSnapshot | null> {
     const { data, error } = await this.supabase
       .from('conversations')
-      .select('id, tenant_id, channel, status, customer_identifier, customer_name')
+      .select(
+        'id, tenant_id, channel, status, customer_identifier, customer_name, emergency_alerted_at',
+      )
       .eq('tenant_id', input.tenantId)
       .eq('id', input.conversationId)
       .maybeSingle();
@@ -495,6 +577,9 @@ export class SupabaseEscalationRepository implements EscalationRepository {
       status: data.status as ConversationStatus,
       customerIdentifier: data.customer_identifier as string,
       customerName: (data.customer_name as string | null) ?? null,
+      emergencyAlertedAt: data.emergency_alerted_at
+        ? new Date(data.emergency_alerted_at as string)
+        : null,
     };
   }
 
@@ -522,6 +607,22 @@ export class SupabaseEscalationRepository implements EscalationRepository {
     return Boolean(data?.id);
   }
 
+  async recordEmergencyAlert(input: {
+    tenantId: string;
+    conversationId: string;
+    alertedAt: Date;
+  }): Promise<void> {
+    const { error } = await this.supabase
+      .from('conversations')
+      .update({ emergency_alerted_at: input.alertedAt.toISOString() })
+      .eq('tenant_id', input.tenantId)
+      .eq('id', input.conversationId);
+
+    if (error) {
+      throw toRepositoryError('Failed to record emergency alert', error);
+    }
+  }
+
   async getTenantEscalationContact(tenantId: string): Promise<EscalationTenantContact> {
     const tenant = await this.supabase
       .from('tenants')
@@ -543,17 +644,17 @@ export class SupabaseEscalationRepository implements EscalationRepository {
       throw toRepositoryError('Failed to read tenant escalation contact', config.error);
     }
 
-    const tenantName = (tenant.data?.name as string | undefined) ?? 'Studio';
+    const tenantName = (tenant.data?.name as string | undefined) ?? 'Your business';
 
     return {
       studioName: (config.data?.studio_name as string | undefined) ?? tenantName,
       escalationEmail: (config.data?.human_escalation_email as string | null | undefined) ?? null,
-      timezone: (tenant.data?.timezone as string | undefined) ?? 'Europe/Rome',
+      timezone: (tenant.data?.timezone as string | undefined) ?? DEFAULT_TIMEZONE,
     };
   }
 }
 
-// ---------- Utilita' ----------
+// ---------- Helpers ----------
 
 function parseInput(input: EscalateConversationInput): EscalateConversationInput {
   const parsed = escalateConversationInputSchema.safeParse(input);
@@ -568,14 +669,14 @@ function parseInput(input: EscalateConversationInput): EscalateConversationInput
   return parsed.data;
 }
 
-/** Il numero cliente non e' coperto dai path di redazione Pino sotto questo nome. */
+/** The log redaction does not know the customer's number under this name. */
 function maskIdentifier(identifier: string): string {
   return identifier.length <= 4 ? '***' : `***${identifier.slice(-4)}`;
 }
 
 function formatInTimezone(date: Date, timezone: string): string {
   try {
-    return new Intl.DateTimeFormat('it-IT', {
+    return new Intl.DateTimeFormat(DEFAULT_LOCALE, {
       timeZone: timezone,
       dateStyle: 'full',
       timeStyle: 'short',

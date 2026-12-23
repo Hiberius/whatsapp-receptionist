@@ -1,7 +1,5 @@
-// Fatto da Claude Code il 27 aprile 2026.
-//
-// Test dei client per dominio (billing, usage, conversations) e dei loro
-// schemi Zod: parsing di response valide e respinta delle invalide.
+// The clients of billing, usage and conversations, with their Zod schemas:
+// valid answers are parsed, invalid ones refused.
 
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
 
@@ -145,7 +143,7 @@ describe('conversations client', () => {
   });
 
   it('rejects empty content before calling fetch', () => {
-    // Lo schema invalida il body sincronamente prima che fetch parta.
+    // The schema refuses the body before `fetch` is called.
     expect(() =>
       createConversationsClient().sendOperatorMessage({
         conversationId: 'conv_1',

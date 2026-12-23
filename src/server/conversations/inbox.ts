@@ -16,7 +16,16 @@ export type ConversationSummary = {
   metadata: Record<string, unknown>;
   createdAt: string;
   updatedAt: string;
+  /** Newest message, for the one-line preview in the inbox. Only set by lists. */
+  latestMessage: ConversationPreview | null;
+  /** What the customer said last: the useful line when a person has to step in. */
+  latestCustomerMessage: ConversationPreview | null;
 };
+
+export type ConversationPreview = Pick<
+  ConversationMessage,
+  'senderType' | 'content' | 'transcriptText' | 'messageType' | 'createdAt'
+>;
 
 export type ConversationMessage = {
   id: string;
@@ -70,10 +79,12 @@ export type ConversationInboxRepository = {
     filters: Required<Pick<ListConversationsInput, 'limit'>> &
       Omit<ListConversationsInput, 'limit'>;
   }): Promise<ConversationSummary[]>;
+  countWaiting(tenantId: string): Promise<number>;
   getConversation(input: {
     tenantId: string;
     conversationId: string;
   }): Promise<ConversationSummary | null>;
+  /** The newest `limit` messages, oldest first. */
   listMessages(input: {
     tenantId: string;
     conversationId: string;
@@ -128,6 +139,11 @@ export class ConversationInboxService {
       conversations,
       nextCursor,
     };
+  }
+
+  /** How many conversations are waiting for a person. */
+  async countWaiting(input: { session: AuthSession }): Promise<number> {
+    return this.repository.countWaiting(input.session.tenantId);
   }
 
   async getConversation(input: {
@@ -210,11 +226,13 @@ export class SupabaseConversationInboxRepository implements ConversationInboxRep
     let query = this.supabase
       .from('conversations')
       .select(
-        'id, channel, customer_identifier, customer_name, status, ai_enabled, last_message_at, metadata, created_at, updated_at',
+        `${CONVERSATION_COLUMNS}, messages!messages_conversation_id_fkey(sender_type, content, transcript_text, message_type, created_at)`,
       )
       .eq('tenant_id', input.tenantId)
       .order('last_message_at', { ascending: false })
-      .limit(input.filters.limit);
+      .limit(input.filters.limit)
+      .order('created_at', { referencedTable: 'messages', ascending: false })
+      .limit(PREVIEW_DEPTH, { referencedTable: 'messages' });
 
     if (input.filters.status) {
       query = query.eq('status', input.filters.status);
@@ -237,15 +255,27 @@ export class SupabaseConversationInboxRepository implements ConversationInboxRep
     return ((data ?? []) as ConversationRow[]).map(conversationFromRow);
   }
 
+  async countWaiting(tenantId: string): Promise<number> {
+    const { count, error } = await this.supabase
+      .from('conversations')
+      .select('id', { count: 'exact', head: true })
+      .eq('tenant_id', tenantId)
+      .eq('status', 'escalated');
+
+    if (error) {
+      throw toRepositoryError('Failed to count waiting conversations', error);
+    }
+
+    return count ?? 0;
+  }
+
   async getConversation(input: {
     tenantId: string;
     conversationId: string;
   }): Promise<ConversationSummary | null> {
     const { data, error } = await this.supabase
       .from('conversations')
-      .select(
-        'id, channel, customer_identifier, customer_name, status, ai_enabled, last_message_at, metadata, created_at, updated_at',
-      )
+      .select(CONVERSATION_COLUMNS)
       .eq('tenant_id', input.tenantId)
       .eq('id', input.conversationId)
       .maybeSingle();
@@ -269,18 +299,14 @@ export class SupabaseConversationInboxRepository implements ConversationInboxRep
       )
       .eq('tenant_id', input.tenantId)
       .eq('conversation_id', input.conversationId)
-      .order('created_at', { ascending: true })
+      .order('created_at', { ascending: false })
       .limit(input.limit);
 
     if (error) {
       throw toRepositoryError('Failed to list conversation messages', error);
     }
 
-    // Il select sopra usa una stringa literal: Supabase produce un tipo
-    // strutturalmente compatibile con MessageRow ma non identico (i campi
-    // sono tutti `unknown` finché non sappiamo che non ci sono errori
-    // typed-route). Single-cast diretto invece di doppio cast via unknown.
-    return ((data ?? []) as MessageRow[]).map(messageFromRow);
+    return ((data ?? []) as MessageRow[]).map(messageFromRow).reverse();
   }
 
   async updateConversation(input: {
@@ -309,9 +335,7 @@ export class SupabaseConversationInboxRepository implements ConversationInboxRep
       .update(patch)
       .eq('tenant_id', input.tenantId)
       .eq('id', input.conversationId)
-      .select(
-        'id, channel, customer_identifier, customer_name, status, ai_enabled, last_message_at, metadata, created_at, updated_at',
-      )
+      .select(CONVERSATION_COLUMNS)
       .maybeSingle();
 
     if (error) {
@@ -352,6 +376,12 @@ export function createConversationInboxService(): ConversationInboxService {
   return new ConversationInboxService(new SupabaseConversationInboxRepository());
 }
 
+/** Enough to reach the customer's last message behind a few replies of ours. */
+const PREVIEW_DEPTH = 6;
+
+const CONVERSATION_COLUMNS =
+  'id, channel, customer_identifier, customer_name, status, ai_enabled, last_message_at, metadata, created_at, updated_at';
+
 type ConversationRow = {
   id: string;
   channel: ConversationChannel;
@@ -363,7 +393,13 @@ type ConversationRow = {
   metadata: unknown;
   created_at: string;
   updated_at: string;
+  messages?: PreviewRow[] | null;
 };
+
+type PreviewRow = Pick<
+  MessageRow,
+  'sender_type' | 'content' | 'transcript_text' | 'message_type' | 'created_at'
+>;
 
 type MessageRow = {
   id: string;
@@ -441,6 +477,8 @@ function normalizeNullableText(value: string | null | undefined, maxLength: numb
 }
 
 function conversationFromRow(row: ConversationRow): ConversationSummary {
+  const recent = (row.messages ?? []).map(previewFromRow);
+
   return {
     id: row.id,
     channel: row.channel,
@@ -452,6 +490,20 @@ function conversationFromRow(row: ConversationRow): ConversationSummary {
     metadata: toPlainRecord(row.metadata),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    latestMessage: recent[0] ?? null,
+    latestCustomerMessage: recent.find((message) => message.senderType === 'customer') ?? null,
+  };
+}
+
+function previewFromRow(
+  row: NonNullable<ConversationRow['messages']>[number],
+): ConversationPreview {
+  return {
+    senderType: row.sender_type,
+    content: row.content,
+    transcriptText: row.transcript_text,
+    messageType: row.message_type,
+    createdAt: row.created_at,
   };
 }
 

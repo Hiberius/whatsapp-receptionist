@@ -4,18 +4,17 @@ import { logger } from '@/lib/logging/logger';
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
 /**
- * 10s: sta sotto ai ~20s che Meta concede al webhook WhatsApp prima di
- * considerare la consegna fallita e ritentare, e sotto al limite di durata
- * delle function serverless. Lascia comunque margine alle API lente
- * (Anthropic in generazione lunga) senza tenere una connessione appesa.
+ * 10 seconds: below the 20 or so that Meta waits for a webhook before it
+ * retries, and below the time limit of serverless functions, while leaving
+ * room for a slow generation.
  */
 export const DEFAULT_TIMEOUT_MS = 10_000;
 
 const DEFAULT_RETRY_BASE_DELAY_MS = 250;
 
 /**
- * PUT e DELETE sono idempotenti per semantica HTTP; POST/PATCH no, quindi
- * un retry automatico rischia di duplicare un invio o un addebito.
+ * PUT and DELETE are idempotent by definition, POST and PATCH are not: an
+ * automatic retry could send a message or a charge twice.
  */
 const IDEMPOTENT_METHODS: ReadonlySet<string> = new Set([
   'GET',
@@ -26,38 +25,34 @@ const IDEMPOTENT_METHODS: ReadonlySet<string> = new Set([
 ]);
 
 export type FetchWithTimeoutOptions = {
-  /** Timeout della singola richiesta in ms. Default: {@link DEFAULT_TIMEOUT_MS}. */
+  /** Timeout of one request in ms. Default: {@link DEFAULT_TIMEOUT_MS}. */
   timeoutMs?: number;
   /**
-   * Tentativi aggiuntivi dopo il primo, solo per errori di trasporto
-   * (timeout / rete). Default 0: il retry è sempre una scelta esplicita
-   * del chiamante, mai un comportamento implicito.
+   * Extra attempts after the first, for timeouts and network errors only.
+   * Zero by default: retrying is always the caller's decision.
    */
   retries?: number;
   /** Ritardo base del backoff esponenziale (base * 2^(tentativo-1)). */
   retryBaseDelayMs?: number;
   /**
-   * Dichiara idempotente una richiesta che il metodo HTTP non garantisce tale
-   * (es. POST con Idempotency-Key Stripe). Necessario per usare `retries`
-   * su POST/PATCH.
+   * Declares a POST or PATCH safe to repeat, for example a Stripe call with an
+   * Idempotency-Key. Needed to use `retries` on them.
    */
   idempotent?: boolean;
-  /** Etichetta usata nei messaggi d'errore al posto di metodo + URL. */
+  /** Name used in error messages instead of method and URL. */
   label?: string;
   /** Implementazione di fetch iniettabile (test). Default: `globalThis.fetch`. */
   fetchImpl?: FetchLike;
-  /** Attesa iniettabile per il backoff (test). */
+  /** Replaces the wait between attempts, for tests. */
   sleep?: (ms: number) => Promise<void>;
 };
 
 /**
- * Esegue una fetch con timeout obbligatorio, componendo l'eventuale
- * `signal` del chiamante invece di scartarlo.
+ * A fetch that always has a timeout, combined with the caller's own `signal`.
  *
- * Timeout ed errori di rete diventano `AppError('upstream_error')`, codice che
- * l'outbox WhatsApp già considera ritentabile. L'abort richiesto dal chiamante
- * viene invece rilanciato inalterato: è una cancellazione voluta, non un
- * guasto upstream, e non deve finire nella coda dei retry.
+ * Timeouts and network errors become `AppError('upstream_error')`, which the
+ * outbox already retries. An abort asked for by the caller is thrown as it is:
+ * it was intended, so it must not end up in the retry queue.
  */
 export async function fetchWithTimeout(
   input: string | URL | Request,
@@ -141,7 +136,7 @@ function assertRetryIsSafe(params: {
     );
   }
 
-  // Un body a stream si consuma al primo tentativo: il retry invierebbe un corpo vuoto.
+  // A stream is consumed by the first attempt: a retry would send an empty body.
   if (isStreamBody(params.init.body)) {
     throw new AppError('internal', `Cannot retry ${params.target}: request body is a stream`, {
       expose: false,
@@ -158,7 +153,7 @@ function combineSignals(timeoutSignal: AbortSignal, callerSignal: AbortSignal | 
     return AbortSignal.any([callerSignal, timeoutSignal]);
   }
 
-  // Fallback per runtime senza AbortSignal.any (Node < 20.3).
+  // For runtimes without AbortSignal.any (Node before 20.3).
   const controller = new AbortController();
 
   for (const source of [callerSignal, timeoutSignal]) {
@@ -197,7 +192,7 @@ function resolveUrl(input: string | URL | Request): string {
   return isRequest(input) ? input.url : input.href;
 }
 
-/** La query string può contenere token OAuth: nei log e nei messaggi resta solo origin + path. */
+/** Query strings can carry OAuth tokens: logs and messages get origin and path only. */
 function redactUrl(raw: string): string {
   try {
     const url = new URL(raw);

@@ -26,5 +26,49 @@
   {
     "text": "Ciao, grazie mille",
     "expectedIntent": "other"
+  },
+  {
+    "text": "I need a check-up and cleaning",
+    "expectedIntent": "booking_request"
+  },
+  {
+    "text": "Hi, I'd like a filling please",
+    "expectedIntent": "booking_request"
+  },
+  {
+    "text": "Can you do Monday afternoon?",
+    "expectedIntent": "booking_request"
+  },
+  {
+    "text": "What about Thursday morning?",
+    "expectedIntent": "booking_request"
+  },
+  {
+    "text": "I need a new toothbrush recommendation",
+    "expectedIntent": "other"
+  },
+  {
+    "text": "I was charged twice for my last visit",
+    "expectedIntent": "human_handoff"
+  },
+  {
+    "text": "I want a refund",
+    "expectedIntent": "human_handoff"
+  },
+  {
+    "text": "I'd like to make a complaint",
+    "expectedIntent": "human_handoff"
+  },
+  {
+    "text": "Do you charge for a cancellation?",
+    "expectedIntent": "pricing_question"
+  },
+  {
+    "text": "Vorrei un rimborso per l'ultima visita",
+    "expectedIntent": "human_handoff"
+  },
+  {
+    "text": "Devo fare un reclamo",
+    "expectedIntent": "human_handoff"
   }
 ]

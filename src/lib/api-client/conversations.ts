@@ -1,10 +1,4 @@
-// Fatto da Claude Code il 27 aprile 2026.
-//
-// Client tipizzato per l'invio manuale operatore.
-// POST /api/conversations/[conversationId]/messages.
-//
-// Le route GET/PATCH conversazioni esistenti (di Codex) NON sono coperte qui:
-// rispetto la sua ownership di pattern frontend per quelle.
+// Typed client for POST /api/conversations/[conversationId]/messages.
 
 import { z } from 'zod';
 

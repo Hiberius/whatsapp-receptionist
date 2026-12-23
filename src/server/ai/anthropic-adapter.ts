@@ -1,20 +1,18 @@
 import { env } from '@/lib/env';
 import { AppError } from '@/lib/errors/app-error';
+import { fetchWithTimeout, type FetchLike } from '@/lib/http/fetch-with-timeout';
 import type { LlmClient, LlmCompletionInput, LlmCompletionResult } from '@/server/ai/llm';
 
-type Fetcher = typeof fetch;
+const ANTHROPIC_VERSION = '2026-10-21';
 
 type AnthropicMessagesClientOptions = {
   apiKey?: string;
   model?: string;
   baseUrl?: string;
-  fetcher?: Fetcher;
+  fetcher?: FetchLike;
 };
 
 type AnthropicMessageResponse = {
-  id?: string;
-  type?: string;
-  role?: string;
   model?: string;
   stop_reason?: string | null;
   content?: Array<{ type?: string; text?: string }>;
@@ -32,15 +30,19 @@ export class AnthropicMessagesClient implements LlmClient {
   private readonly apiKey: string;
   private readonly model: string;
   private readonly baseUrl: string;
-  private readonly fetcher: Fetcher;
+  private readonly fetcher: FetchLike | undefined;
 
   constructor(options: AnthropicMessagesClientOptions = {}) {
     this.apiKey = options.apiKey ?? env.ANTHROPIC_API_KEY;
     this.model = options.model ?? env.ANTHROPIC_MODEL_PRIMARY;
     this.baseUrl = options.baseUrl ?? 'https://api.anthropic.com';
-    this.fetcher = options.fetcher ?? fetch;
+    this.fetcher = options.fetcher;
   }
 
+  /**
+   * No `temperature` here: API version 2026-10-21 rejects sampling parameters
+   * with a 400 on every model. `effort` is the knob for depth, speed and cost.
+   */
   async complete(input: LlmCompletionInput): Promise<LlmCompletionResult> {
     if (!this.apiKey || !this.model) {
       throw new AppError('internal', 'Anthropic API key or model is not configured', {
@@ -48,37 +50,56 @@ export class AnthropicMessagesClient implements LlmClient {
       });
     }
 
-    const response = await this.fetcher(`${this.baseUrl}/v1/messages`, {
-      method: 'POST',
-      headers: {
-        'anthropic-version': '2023-06-01',
-        'content-type': 'application/json',
-        'x-api-key': this.apiKey,
+    const response = await fetchWithTimeout(
+      `${this.baseUrl}/v1/messages`,
+      {
+        method: 'POST',
+        headers: {
+          'anthropic-version': ANTHROPIC_VERSION,
+          'content-type': 'application/json',
+          'x-api-key': this.apiKey,
+        },
+        body: JSON.stringify({
+          model: this.model,
+          system: input.system,
+          messages: input.messages,
+          max_tokens: input.maxTokens,
+          output_config: {
+            effort: input.effort,
+            format: { type: 'json_schema', schema: input.schema },
+          },
+        }),
       },
-      body: JSON.stringify({
-        model: this.model,
-        system: input.system,
-        messages: input.messages,
-        max_tokens: input.maxTokens,
-        temperature: input.temperature ?? 0.2,
-        metadata: input.metadata,
-      }),
-    });
+      {
+        timeoutMs: input.timeoutMs,
+        label: 'Anthropic messages API',
+        ...(this.fetcher ? { fetchImpl: this.fetcher } : {}),
+      },
+    );
     const body = (await readJson(response)) as AnthropicMessageResponse;
 
     if (!response.ok) {
-      throw new AppError('upstream_error', 'Anthropic messages API failed', {
-        cause: {
-          status: response.status,
-          body,
-        },
+      const detail = body.error?.message ? `: ${body.error.message}` : '';
+
+      throw new AppError(
+        'upstream_error',
+        `Anthropic messages API returned ${response.status}${detail}`,
+        { cause: { status: response.status, body }, expose: false },
+      );
+    }
+
+    // A truncated or refused answer is not an answer, even when it has text in it.
+    if (body.stop_reason === 'max_tokens' || body.stop_reason === 'refusal') {
+      throw new AppError('upstream_error', `Anthropic stopped early: ${body.stop_reason}`, {
+        cause: { stopReason: body.stop_reason, usage: body.usage },
         expose: false,
       });
     }
 
     const text = (body.content ?? [])
-      .filter((item) => item.type === 'text' && typeof item.text === 'string')
-      .map((item) => item.text)
+      .flatMap((block) =>
+        block.type === 'text' && typeof block.text === 'string' ? [block.text] : [],
+      )
       .join('\n')
       .trim();
 
@@ -101,13 +122,7 @@ export class AnthropicMessagesClient implements LlmClient {
 }
 
 export function createAnthropicClientForModel(model: string): AnthropicMessagesClient | null {
-  if (!env.ANTHROPIC_API_KEY || !model) {
-    return null;
-  }
-
-  return new AnthropicMessagesClient({
-    model,
-  });
+  return env.ANTHROPIC_API_KEY && model ? new AnthropicMessagesClient({ model }) : null;
 }
 
 async function readJson(response: Response): Promise<unknown> {
@@ -118,8 +133,6 @@ async function readJson(response: Response): Promise<unknown> {
   }
 
   try {
-    // JSON.parse ritorna `any`; lo trattiamo come `unknown` per forzare
-    // narrowing nei chiamanti (Zod parse o type guards).
     const parsed: unknown = JSON.parse(text);
     return parsed;
   } catch {

@@ -1,6 +1,4 @@
-// Fatto da Claude Code l'8 maggio 2026.
-// POST /api/auth/magic-link — invia magic link via Supabase OTP.
-// Anti-enumeration: response sempre `{ ok: true }`.
+// Emails a sign-in link. The answer never says whether the account exists.
 
 import { type NextRequest } from 'next/server';
 import { z } from 'zod';
@@ -23,8 +21,8 @@ export async function POST(request: NextRequest): Promise<Response> {
     const parsed = MagicLinkBodySchema.parse(await readJsonBody(request));
     const normalized = normalizeEmail(parsed.email);
 
-    // Identifier per il rate limit: usiamo l'email normalizzata se valida,
-    // altrimenti l'IP cosi' un attaccante non puo' bypassare con email casuali.
+    // Counted by email when it is valid, by IP otherwise, so random addresses
+    // do not get around the limit.
     const identifier = normalized
       ? ({ kind: 'email', value: normalized } as const)
       : ({ kind: 'ip', value: context.ipAddress } as const);
@@ -37,8 +35,7 @@ export async function POST(request: NextRequest): Promise<Response> {
       requestId: context.requestId,
     });
 
-    // Risposta uniforme: anti-enumeration, niente differenze tra
-    // email esistente / inesistente / invalida.
+    // The same answer for a known, an unknown and an invalid address.
     return { sent: true };
   }, request);
 }

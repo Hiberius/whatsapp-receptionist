@@ -1,6 +1,5 @@
-// Test per SupabaseWhatsAppWebhookRepository: copre i metodi piu' critici per
-// idempotency (recordWebhookEvent unique-violation), tenant resolution con
-// fallback, optedOut detection e increment usage.
+// The database side of the webhook: duplicate events, whose number a message was
+// sent to, opt-outs and usage counts.
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -25,20 +24,17 @@ interface FluentBuilder {
 const state: {
   fromCalls: string[];
   /**
-   * Ogni `.eq()` intercettato, con colonna e valore.
-   *
-   * Senza questa registrazione il fake accettava qualunque catena di query e
-   * rimuovere un filtro `tenant_id` dal codice di produzione lasciava i test
-   * verdi: l'isolamento fra tenant non era coperto da nulla.
+   * Every `.eq()`, with its column and value. Without this record the fake took
+   * any chain, and removing a `tenant_id` filter from the code left the tests green.
    */
   eqCalls: Array<{ table: string; column: unknown; value: unknown }>;
   insertOps: Array<{ table: string; payload: unknown }>;
   updateOps: Array<{ table: string; payload: unknown }>;
-  // Coda di risultati per .single() in ordine FIFO
+  // Answers for `.single()`, first in first out.
   singleQueue: FromResult[];
-  // Coda per .maybeSingle() in ordine FIFO
+  // The same for `.maybeSingle()`.
   maybeSingleQueue: FromResult[];
-  // Per chain update/upsert che si chiude con .eq(...).eq(...)
+  // For updates and upserts that end with `.eq(...).eq(...)`.
   updateError: unknown;
 } = {
   fromCalls: [],
@@ -60,7 +56,7 @@ function makeBuilder(table: string): FluentBuilder {
 
   const builder: FluentBuilder = {
     select: () => {
-      // No-op: passa attraverso
+      // Nothing to do: the chain goes on.
       return builder;
     },
     insert: (payload: unknown) => {
@@ -71,7 +67,7 @@ function makeBuilder(table: string): FluentBuilder {
     update: (payload: unknown) => {
       lastOp = 'update';
       state.updateOps.push({ table, payload });
-      // chain che chiude su .eq().eq() — thenable per await
+      // Ends with `.eq().eq()` and is awaited.
       const tail: FluentBuilder & {
         then: (resolve: (value: { error: unknown }) => void) => void;
       } = {
@@ -105,7 +101,7 @@ function makeBuilder(table: string): FluentBuilder {
     maybeSingle: async () => popOrDefault(state.maybeSingleQueue),
   };
 
-  // lastOp evita warning lint senza usarlo
+  // Read once, so the linter does not call it unused.
   void lastOp;
 
   return builder;
@@ -155,18 +151,18 @@ describe('SupabaseWhatsAppWebhookRepository.recordWebhookEvent', () => {
       payload: { foo: 'bar' },
     });
 
-    // Assert: insert riuscito senza unique-violation, quindi duplicate=false
+    // The insert went through, so it is not a duplicate.
     expect(result).toEqual({ eventId: 'evt_1', duplicate: false });
   });
 
   it('detects duplicate via unique violation 23505 and resolves existing event', async () => {
     // Arrange:
-    // 1. Prima single (insert) ritorna error con code 23505
+    // 1. The insert fails with code 23505.
     state.singleQueue.push({
       data: null,
       error: { code: '23505', message: 'duplicate key' },
     });
-    // 2. Seconda single (resolveExistingWebhookEvent select) ritorna l'evento gia' processato
+    // 2. The read that follows finds the event already processed.
     state.singleQueue.push({
       data: {
         id: 'evt_existing',
@@ -192,7 +188,7 @@ describe('SupabaseWhatsAppWebhookRepository.recordWebhookEvent', () => {
   });
 
   it('rethrows non-unique-violation errors as upstream_error AppError', async () => {
-    // Arrange: error code generico
+    // Arrange: any other error code
     state.singleQueue.push({
       data: null,
       error: { code: '08000', message: 'connection error' },
@@ -230,9 +226,9 @@ describe('SupabaseWhatsAppWebhookRepository.resolveTenantByPhoneNumberId', () =>
   });
 
   it('falls back to config.phone_number_id contains when direct returns null', async () => {
-    // Arrange: prima maybeSingle ritorna null (no direct)
+    // Arrange: the direct lookup finds nothing
     state.maybeSingleQueue.push({ data: null, error: null });
-    // seconda maybeSingle (fallback contains) ritorna integration
+    // and the fallback finds the integration.
     state.maybeSingleQueue.push({
       data: { id: 'integration_fb', tenant_id: 'tenant_fb' },
       error: null,
@@ -339,12 +335,12 @@ describe('SupabaseWhatsAppWebhookRepository.getTenantMessagingConfig', () => {
     // Act
     const config = await repo.getTenantMessagingConfig('tenant_default');
 
-    // Assert: i default sono cablati nel repository
+    // The defaults are in the repository.
     expect(config).toEqual({
-      assistantName: 'Ambrogio',
+      assistantName: 'Ava',
       aiDisclosureEnabled: true,
       autoReplyEnabled: false,
-      defaultLocale: 'it-IT',
+      defaultLocale: 'en-US',
     });
   });
 });
@@ -389,19 +385,15 @@ describe('SupabaseWhatsAppWebhookRepository.incrementUsage', () => {
 });
 
 /**
- * Isolamento fra tenant sul percorso WhatsApp.
- *
- * È il percorso più esposto del prodotto: i dati arrivano da un webhook
- * pubblico e vengono scritti e riletti in `service_role`, che scavalca la Row
- * Level Security. L'unico presidio a runtime contro una fuga di dati fra
- * tenant sono i filtri `tenant_id` scritti a mano in questa repository.
+ * Messages come from a public webhook and are written with the service role,
+ * which row level security does not stop. These filters keep businesses apart.
  */
-describe('SupabaseWhatsAppWebhookRepository — isolamento tenant', () => {
+describe('SupabaseWhatsAppWebhookRepository, businesses kept apart', () => {
   function tenantFilters(): Array<{ table: string; column: unknown; value: unknown }> {
     return state.eqCalls.filter((call) => call.column === 'tenant_id');
   }
 
-  it('filtra per tenant quando legge la configurazione di messaggistica', async () => {
+  it('filters by business when it reads the messaging settings', async () => {
     state.maybeSingleQueue.push({ data: null, error: null });
     const repo = new SupabaseWhatsAppWebhookRepository();
 
@@ -414,7 +406,7 @@ describe('SupabaseWhatsAppWebhookRepository — isolamento tenant', () => {
     });
   });
 
-  it('filtra per tenant quando verifica lo stato di opt-out di un cliente', async () => {
+  it('filters by business when it checks an opt-out', async () => {
     state.maybeSingleQueue.push({ data: null, error: null });
     const repo = new SupabaseWhatsAppWebhookRepository();
 
@@ -424,9 +416,8 @@ describe('SupabaseWhatsAppWebhookRepository — isolamento tenant', () => {
       customerIdentifier: '393331112233',
     });
 
-    // Senza il filtro tenant, lo stesso numero di telefono presente presso due
-    // clienti diversi condividerebbe l'opt-out: la revoca del consenso di uno
-    // silenzierebbe le comunicazioni dell'altro.
+    // Without it, a number known to two businesses would share the opt-out: leaving
+    // one would silence the other.
     expect(tenantFilters()).toContainEqual({
       table: 'opt_outs',
       column: 'tenant_id',
@@ -434,7 +425,7 @@ describe('SupabaseWhatsAppWebhookRepository — isolamento tenant', () => {
     });
   });
 
-  it('non emette filtri riferiti a un tenant diverso da quello richiesto', async () => {
+  it('never filters by a business other than the one asked for', async () => {
     state.maybeSingleQueue.push({ data: null, error: null });
     const repo = new SupabaseWhatsAppWebhookRepository();
 

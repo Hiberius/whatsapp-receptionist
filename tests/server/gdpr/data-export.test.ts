@@ -8,7 +8,7 @@ import {
   TENANT_SCOPED_TABLES,
 } from '@/server/gdpr/data-export';
 
-describe('GdprExportService — exportTenantData', () => {
+describe('GdprExportService: exportTenantData', () => {
   it('returns rows for every tenant-scoped table and writes audit log', async () => {
     const repository = new FakeGdprExportRepository();
     repository.tenantTables.set('tenants', [{ id: 'tenant_1', name: 'Studio Rossi' }]);
@@ -62,7 +62,7 @@ describe('GdprExportService — exportTenantData', () => {
   });
 });
 
-describe('GdprExportService — exportCustomerData', () => {
+describe('GdprExportService: exportCustomerData', () => {
   it('exports conversations, messages, appointments and opt-outs for a customer', async () => {
     const repository = new FakeGdprExportRepository();
     const conversationId = '00000000-0000-4000-8000-000000000101';
@@ -99,7 +99,7 @@ describe('GdprExportService — exportCustomerData', () => {
         action: 'gdpr.customer.export.requested',
         resourceType: 'customer',
         metadata: expect.objectContaining({
-          customerPhone: '393331112233',
+          customerMasked: '***2233',
           totalRows: 4,
         }),
       }),

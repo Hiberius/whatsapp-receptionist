@@ -1,10 +1,9 @@
-// Fatto da Claude Code il 27 aprile 2026.
-//
-// Verifica integrazione: il guard usage limits sull'auto-reply blocca
-// l'outbound quando il piano e' esaurito ma lascia passare l'analisi/usage
-// metering AI gia' fatto.
+// Once a plan is used up, messages are still filed with their intent, but
+// nothing goes out and no reply is generated.
 
 import { describe, expect, it } from 'vitest';
+
+import { conversationReplyState } from '../../helpers/conversation-reply-state';
 
 import {
   WhatsAppAutoReplyService,
@@ -17,8 +16,10 @@ import {
   type UsageLimitsRepository,
   type UsagePlanKey,
 } from '@/server/usage/limits';
+import type { IntentClassification } from '@/server/ai/intent-router';
 import type { ReplyOrchestrator, ReplyPlan } from '@/server/ai/reply-orchestrator';
 import type {
+  ConversationReplyState,
   EnqueueOutboundMessageInput,
   EnqueueOutboundMessageResult,
   InsertOutboundMessageInput,
@@ -33,7 +34,7 @@ describe('WhatsAppAutoReplyService usage guard', () => {
   it('skips outbound when conversation limit is hit', async () => {
     const repository = new FakeAutoReplyRepository();
     repository.tenantConfigs.set('tenant_1', {
-      assistantName: 'Ambrogio',
+      assistantName: 'Ava',
       aiDisclosureEnabled: true,
       autoReplyEnabled: true,
       defaultLocale: 'it-IT',
@@ -85,7 +86,7 @@ describe('WhatsAppAutoReplyService usage guard', () => {
   it('lets the auto-reply proceed when usage is under the limit', async () => {
     const repository = new FakeAutoReplyRepository();
     repository.tenantConfigs.set('tenant_1', {
-      assistantName: 'Ambrogio',
+      assistantName: 'Ava',
       aiDisclosureEnabled: true,
       autoReplyEnabled: true,
       defaultLocale: 'it-IT',
@@ -124,13 +125,15 @@ describe('WhatsAppAutoReplyService usage guard', () => {
 });
 
 function makeYesReplyOrchestrator(): ReplyOrchestrator {
-  // Minimal stub: TypeScript-wise treat as ReplyOrchestrator via cast; only
-  // `createReply` is invoked from the auto-reply service in this test.
+  // Minimal stub: only `createReply` and `classify` are called by the service.
   return {
+    async classify(): Promise<IntentClassification> {
+      return { intent: 'pricing_question', confidence: 0.95, matchedSignals: [] };
+    },
     async createReply(): Promise<ReplyPlan> {
       return {
         shouldReply: true,
-        replyText: 'Sono Ambrogio. La visita parte da 50 euro.',
+        replyText: 'I am Ava. A visit starts at $50.',
         classification: {
           intent: 'pricing_question',
           confidence: 0.95,
@@ -143,6 +146,7 @@ function makeYesReplyOrchestrator(): ReplyOrchestrator {
 }
 
 class FakeAutoReplyRepository implements WhatsAppAutoReplyRepository {
+  replyState: ConversationReplyState = conversationReplyState();
   tenantConfigs = new Map<string, TenantMessagingConfig>();
   optedOut = new Set<string>();
   messageAnalyses: UpdateInboundMessageAnalysisInput[] = [];
@@ -154,6 +158,10 @@ class FakeAutoReplyRepository implements WhatsAppAutoReplyRepository {
     messagesDelta: number;
     aiCostCentsDelta?: number;
   }> = [];
+
+  async getConversationReplyState(): Promise<ConversationReplyState> {
+    return this.replyState;
+  }
 
   async getTenantMessagingConfig(tenantId: string): Promise<TenantMessagingConfig> {
     const config = this.tenantConfigs.get(tenantId);
@@ -179,7 +187,11 @@ class FakeAutoReplyRepository implements WhatsAppAutoReplyRepository {
     input: InsertOutboundMessageInput,
   ): Promise<InsertOutboundMessageResult> {
     this.outboundMessages.push(input);
-    return { created: true, messageId: `out_${this.outboundMessages.length}` };
+    return {
+      created: true,
+      messageId: `out_${this.outboundMessages.length}`,
+      content: input.content,
+    };
   }
 
   async enqueueOutboundMessage(
@@ -233,7 +245,7 @@ class FakeUsageRepository implements UsageLimitsRepository {
     };
   }
 
-  async hasConversationInMonth(): Promise<boolean> {
+  async hasOtherInboundMessage(): Promise<boolean> {
     return false;
   }
 

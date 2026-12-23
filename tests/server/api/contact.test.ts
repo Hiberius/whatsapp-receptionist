@@ -1,5 +1,4 @@
-// Fatto da Claude Code l'8 maggio 2026.
-// Test del route POST /api/contact.
+// POST /api/contact
 
 import { type NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -124,11 +123,11 @@ function buildRequest({ ip, bodyOverride }: BuildRequestOptions): NextRequest {
     email: 'mario@example.it',
     company: 'Studio Rossi',
     topic: 'sales',
-    message: 'Vorrei provare Ambrogio nel mio studio dentistico.',
+    message: 'I would like to try this in my dental practice.',
     consent: true,
   };
 
-  const request = new Request('https://app.ambrogio.test/api/contact', {
+  const request = new Request('https://app.example.test/api/contact', {
     method: 'POST',
     headers: {
       'content-type': 'application/json',

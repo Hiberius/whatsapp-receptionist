@@ -5,6 +5,7 @@ import { env } from '@/lib/env';
 import { enforceWhatsAppWebhookRateLimit } from '@/lib/rate-limit';
 import { assertWhatsAppWebhookSecret } from '@/lib/whatsapp/webhook-security';
 import { createWhatsAppWebhookService } from '@/server/whatsapp/service';
+import { answerSoon } from '@/server/whatsapp/work-soon';
 import { WhatsAppWebhookPayloadSchema } from '@/types/whatsapp';
 
 export function GET(request: NextRequest): NextResponse {
@@ -28,9 +29,15 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
     const payload = WhatsAppWebhookPayloadSchema.parse(await request.json());
     const service = createWhatsAppWebhookService();
 
-    return service.processPayload(payload, {
+    const result = await service.processPayload(payload, {
       requestId: context.requestId,
       ipAddress: context.ipAddress,
     });
+
+    if (result.processedEvents > 0) {
+      answerSoon();
+    }
+
+    return result;
   }, request);
 }

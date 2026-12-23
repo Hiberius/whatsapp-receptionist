@@ -29,14 +29,15 @@ export type SynthesizedVoiceReply = {
 
 export async function transcribeVoiceMessage({
   audio,
-  languageCode = 'it',
+  languageCode,
   keyterms = [],
 }: TranscribeVoiceMessageInput): Promise<VoiceTranscript> {
   const client = createElevenLabsClient();
   const response = await client.speechToText.convert({
     file: audio,
     modelId: env.ELEVENLABS_STT_MODEL,
-    languageCode,
+    // Without a language code Scribe detects it: customers write in their own.
+    ...(languageCode ? { languageCode } : {}),
     noVerbatim: true,
     tagAudioEvents: false,
     keyterms,
@@ -55,13 +56,13 @@ export async function transcribeVoiceMessage({
 export async function synthesizeVoiceReply({
   text,
   voiceId = env.ELEVENLABS_DEFAULT_VOICE_ID,
-  languageCode = 'it',
+  languageCode,
 }: SynthesizeVoiceReplyInput): Promise<SynthesizedVoiceReply> {
   const client = createElevenLabsClient();
   const audioStream = await client.textToSpeech.convert(voiceId, {
     text,
     modelId: env.ELEVENLABS_TTS_MODEL,
-    languageCode,
+    ...(languageCode ? { languageCode } : {}),
     outputFormat: 'mp3_44100_128',
     enableLogging: env.ELEVENLABS_ENABLE_LOGGING,
     optimizeStreamingLatency: 2,

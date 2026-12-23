@@ -3,22 +3,14 @@ import pino from 'pino';
 import { env } from '@/lib/env';
 
 /**
- * Lista esplicita di path da redactare nei log Pino.
+ * Paths removed from the logs: credentials and sensitive headers, tax and bank
+ * identifiers, contact details, customer data, message text and audio links.
  *
- * Copre:
- * - Credenziali e header sensibili (password/token/cookie/authorization).
- * - PII personali italiane (codice fiscale, partita IVA, IBAN).
- * - Contatti (email, telefono, WhatsApp).
- * - Dati cliente (nome, indirizzo) anche annidati sotto `customer.*`.
- * - Contenuti messaggi (`messageBody`, `body`) e media URL audio
- *   (vocali utente in webhook WhatsApp).
- *
- * Pino redact path syntax: vedere https://getpino.io/#/docs/redaction.
- * Wildcard `*.<field>` matcha figli al primo livello,
- * `*.*.<field>` un secondo livello.
+ * Syntax: https://getpino.io/#/docs/redaction. `*.<field>` matches one level
+ * down, `*.*.<field>` two.
  */
 const redactPaths: string[] = [
-  // Credenziali e header
+  // Credentials and headers
   'password',
   'token',
   'apiKey',
@@ -40,7 +32,7 @@ const redactPaths: string[] = [
   '*.authorization',
   '*.cookie',
 
-  // Contatti
+  // Contact details
   'email',
   'phone',
   'phoneNumber',
@@ -53,7 +45,7 @@ const redactPaths: string[] = [
   '*.whatsapp_number',
   '*.whatsappNumber',
 
-  // PII fiscali italiane
+  // Italian tax and bank identifiers
   'fiscal_code',
   'fiscalCode',
   'tax_id',
@@ -75,7 +67,7 @@ const redactPaths: string[] = [
   'iban',
   '*.iban',
 
-  // Dati cliente
+  // Customer data
   'customer_name',
   'customerName',
   '*.customer_name',
@@ -95,7 +87,7 @@ const redactPaths: string[] = [
   '*.address.zip',
   '*.address.postal_code',
 
-  // Contenuto messaggi e media
+  // Message text and media
   'messageBody',
   'body',
   '*.messageBody',
@@ -109,7 +101,7 @@ const redactPaths: string[] = [
 export const logger = pino({
   level: process.env.LOG_LEVEL ?? (env.NODE_ENV === 'test' ? 'silent' : 'info'),
   base: {
-    service: 'ambrogio-ai',
+    service: 'whatsapp-receptionist',
     environment: env.APP_ENV,
   },
   redact: {

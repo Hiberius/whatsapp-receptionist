@@ -1,21 +1,14 @@
--- Fatto da Claude Code l'8 maggio 2026.
--- GDPR Art. 15 / Art. 17 endpoints: rendiamo l'audit_log sopravvivente
--- all'hard-delete del tenant, perche' il log di compliance non puo' essere
--- cancellato neanche quando l'azienda chiude.
+-- The audit log outlives the business it is about: the record of a deletion must
+-- not disappear with what was deleted. audit_log.tenant_id and audit_log.user_id
+-- become ON DELETE SET NULL. As plain references they made the deletion fail.
 --
--- Cambi:
--- 1. audit_log.tenant_id e audit_log.user_id passano a ON DELETE SET NULL
---    (prima erano references "naked": il delete del tenant avrebbe fallito).
--- 2. Aggiungiamo metadati semantici sulle action GDPR riconosciute dal codice
---    applicativo (commento descrittivo sotto).
---
--- Action types usate dal servizio GDPR (src/server/gdpr/*):
---   gdpr.tenant.export.requested      -> Art. 15 tenant export download
---   gdpr.tenant.deletion.requested    -> Art. 17 soft-delete con grace 30gg
---   gdpr.tenant.deletion.cancelled    -> annullamento deletion entro grace
---   gdpr.tenant.hard_delete.executed  -> hard delete eseguito da job cron
---   gdpr.customer.export.requested    -> Art. 15 customer-level export
---   gdpr.customer.deletion.executed   -> Art. 17 customer-level cancellazione
+-- Actions written by src/server/gdpr/*:
+--   gdpr.tenant.export.requested      -> Art. 15, a business downloads its data
+--   gdpr.tenant.deletion.requested    -> Art. 17, 30 days to change your mind
+--   gdpr.tenant.deletion.cancelled    -> the business changed its mind
+--   gdpr.tenant.hard_delete.executed  -> deleted for good by the daily job
+--   gdpr.customer.export.requested    -> Art. 15, for one customer
+--   gdpr.customer.deletion.executed   -> Art. 17, for one customer
 
 alter table public.audit_log
   drop constraint if exists audit_log_tenant_id_fkey;
