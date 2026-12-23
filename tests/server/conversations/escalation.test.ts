@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { conversationReplyState } from '../../helpers/conversation-reply-state';
 
@@ -56,7 +56,6 @@ describe('EscalationService', () => {
         tenantId: 'tenant_1',
         conversationId: 'conversation_1',
         escalatedAt,
-        isEmergency: true,
       },
     ]);
 
@@ -229,6 +228,18 @@ describe('EscalationService', () => {
       world.emailSender.failWith = null;
       await world.service.escalate(emergency);
 
+      expect(world.emailSender.sent).toHaveLength(1);
+    });
+
+    it('tries again with the next message when the address could not be read', async () => {
+      const world = createWorld();
+      vi.spyOn(world.repository, 'getTenantEscalationContact').mockRejectedValueOnce(
+        new Error('connection reset'),
+      );
+      await world.service.escalate(emergency);
+      expect(world.emailSender.sent).toHaveLength(0);
+
+      await world.service.escalate(emergency);
       expect(world.emailSender.sent).toHaveLength(1);
     });
   });
@@ -523,9 +534,7 @@ class FakeEscalationRepository implements EscalationRepository {
     tenantId: string;
     conversationId: string;
     escalatedAt: Date;
-    isEmergency: boolean;
   }> = [];
-  private lastAlertAt: Date | null = null;
   contact: EscalationTenantContact = {
     studioName: 'Studio Rossi',
     escalationEmail: 'reception@studio.example',
@@ -542,6 +551,7 @@ class FakeEscalationRepository implements EscalationRepository {
       status: 'active',
       customerIdentifier: '393331112233',
       customerName: 'Giulia Bianchi',
+      emergencyAlertedAt: null,
       ...overrides,
     };
     this.conversations.set(`${conversation.tenantId}:${conversation.conversationId}`, conversation);
@@ -562,7 +572,6 @@ class FakeEscalationRepository implements EscalationRepository {
     tenantId: string;
     conversationId: string;
     escalatedAt: Date;
-    isEmergency: boolean;
   }): Promise<boolean> {
     this.markCalls.push(input);
 
@@ -578,23 +587,18 @@ class FakeEscalationRepository implements EscalationRepository {
     }
 
     this.conversations.set(key, { ...current, status: 'escalated' });
-    this.lastAlertAt = input.isEmergency ? input.escalatedAt : this.lastAlertAt;
 
     return true;
   }
 
-  async claimEmergencyAlert(input: { now: Date; lastBefore: Date }): Promise<boolean> {
-    if (this.lastAlertAt && this.lastAlertAt > input.lastBefore) {
-      return false;
-    }
-
-    this.lastAlertAt = input.now;
-
-    return true;
-  }
-
-  async releaseEmergencyAlert(): Promise<void> {
-    this.lastAlertAt = null;
+  async recordEmergencyAlert(input: {
+    tenantId: string;
+    conversationId: string;
+    alertedAt: Date;
+  }): Promise<void> {
+    const key = `${input.tenantId}:${input.conversationId}`;
+    const current = this.conversations.get(key)!;
+    this.conversations.set(key, { ...current, emergencyAlertedAt: input.alertedAt });
   }
 
   async getTenantEscalationContact(tenantId: string): Promise<EscalationTenantContact> {

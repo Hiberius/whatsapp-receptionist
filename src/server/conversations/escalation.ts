@@ -104,6 +104,8 @@ export type EscalationConversationSnapshot = {
   status: ConversationStatus;
   customerIdentifier: string;
   customerName: string | null;
+  /** When the last email about an emergency left. */
+  emergencyAlertedAt: Date | null;
 };
 
 export type EscalationTenantContact = {
@@ -122,17 +124,12 @@ export interface EscalationRepository {
     tenantId: string;
     conversationId: string;
     escalatedAt: Date;
-    /** The email about it leaves right after. */
-    isEmergency: boolean;
   }): Promise<boolean>;
-  /** `true` once for each emergency: when the last email left before `lastBefore`, or never. */
-  claimEmergencyAlert(input: {
+  recordEmergencyAlert(input: {
     tenantId: string;
     conversationId: string;
-    now: Date;
-    lastBefore: Date;
-  }): Promise<boolean>;
-  releaseEmergencyAlert(input: { tenantId: string; conversationId: string }): Promise<void>;
+    alertedAt: Date;
+  }): Promise<void>;
   getTenantEscalationContact(tenantId: string): Promise<EscalationTenantContact>;
 }
 
@@ -256,7 +253,6 @@ export class EscalationService implements ConversationEscalator {
       tenantId: input.tenantId,
       conversationId: input.conversationId,
       escalatedAt,
-      isEmergency: isEmergency(input),
     });
 
     if (!transitioned) {
@@ -303,19 +299,12 @@ export class EscalationService implements ConversationEscalator {
     input: EscalateConversationInput,
     conversation: EscalationConversationSnapshot,
   ): Promise<EscalationNotificationOutcome> {
-    if (!isEmergency(input)) {
-      return noEmail;
-    }
+    const sinceLastAlert =
+      this.deps.now().getTime() - (conversation.emergencyAlertedAt?.getTime() ?? 0);
 
-    const now = this.deps.now();
-    const isDue = await this.deps.repository.claimEmergencyAlert({
-      tenantId: input.tenantId,
-      conversationId: input.conversationId,
-      now,
-      lastBefore: new Date(now.getTime() - EMERGENCY_EMAIL_PAUSE_MS),
-    });
-
-    return isDue ? this.notifyOperator(input, conversation, { customerNotified: false }) : noEmail;
+    return isEmergency(input) && sinceLastAlert >= EMERGENCY_EMAIL_PAUSE_MS
+      ? this.notifyOperator(input, conversation, { customerNotified: false })
+      : noEmail;
   }
 
   private async notifyCustomer(
@@ -416,8 +405,8 @@ export class EscalationService implements ConversationEscalator {
 
     const result = await sendEmailQuietly(message, this.deps.emailSender, this.deps.log);
 
-    if (!result.delivered && isEmergency(input)) {
-      await this.allowNextAlert(input);
+    if (result.delivered && isEmergency(input)) {
+      await this.recordAlertSafely(input);
     }
 
     return {
@@ -427,17 +416,21 @@ export class EscalationService implements ConversationEscalator {
     };
   }
 
-  /** The email did not leave, so the next message must try again at once. */
-  private async allowNextAlert(input: EscalateConversationInput): Promise<void> {
+  /**
+   * Only after the email has left: whatever goes wrong before, the next message
+   * tries again. The worst case is one email too many.
+   */
+  private async recordAlertSafely(input: EscalateConversationInput): Promise<void> {
     try {
-      await this.deps.repository.releaseEmergencyAlert({
+      await this.deps.repository.recordEmergencyAlert({
         tenantId: input.tenantId,
         conversationId: input.conversationId,
+        alertedAt: this.deps.now(),
       });
     } catch (error) {
       this.deps.log.error(
         { err: error, tenantId: input.tenantId, conversationId: input.conversationId },
-        'Failed to release the emergency alert, escalation kept',
+        'Failed to record the emergency alert, escalation kept',
       );
     }
   }
@@ -562,7 +555,9 @@ export class SupabaseEscalationRepository implements EscalationRepository {
   }): Promise<EscalationConversationSnapshot | null> {
     const { data, error } = await this.supabase
       .from('conversations')
-      .select('id, tenant_id, channel, status, customer_identifier, customer_name')
+      .select(
+        'id, tenant_id, channel, status, customer_identifier, customer_name, emergency_alerted_at',
+      )
       .eq('tenant_id', input.tenantId)
       .eq('id', input.conversationId)
       .maybeSingle();
@@ -582,6 +577,9 @@ export class SupabaseEscalationRepository implements EscalationRepository {
       status: data.status as ConversationStatus,
       customerIdentifier: data.customer_identifier as string,
       customerName: (data.customer_name as string | null) ?? null,
+      emergencyAlertedAt: data.emergency_alerted_at
+        ? new Date(data.emergency_alerted_at as string)
+        : null,
     };
   }
 
@@ -589,14 +587,12 @@ export class SupabaseEscalationRepository implements EscalationRepository {
     tenantId: string;
     conversationId: string;
     escalatedAt: Date;
-    isEmergency: boolean;
   }): Promise<boolean> {
     const { data, error } = await this.supabase
       .from('conversations')
       .update({
         status: 'escalated',
         updated_at: input.escalatedAt.toISOString(),
-        ...(input.isEmergency ? { emergency_alerted_at: input.escalatedAt.toISOString() } : {}),
       })
       .eq('tenant_id', input.tenantId)
       .eq('id', input.conversationId)
@@ -611,37 +607,19 @@ export class SupabaseEscalationRepository implements EscalationRepository {
     return Boolean(data?.id);
   }
 
-  async claimEmergencyAlert(input: {
+  async recordEmergencyAlert(input: {
     tenantId: string;
     conversationId: string;
-    now: Date;
-    lastBefore: Date;
-  }): Promise<boolean> {
-    const { data, error } = await this.supabase
-      .from('conversations')
-      .update({ emergency_alerted_at: input.now.toISOString() })
-      .eq('tenant_id', input.tenantId)
-      .eq('id', input.conversationId)
-      .or(`emergency_alerted_at.is.null,emergency_alerted_at.lte.${input.lastBefore.toISOString()}`)
-      .select('id')
-      .maybeSingle();
-
-    if (error) {
-      throw toRepositoryError('Failed to claim emergency alert', error);
-    }
-
-    return Boolean(data?.id);
-  }
-
-  async releaseEmergencyAlert(input: { tenantId: string; conversationId: string }): Promise<void> {
+    alertedAt: Date;
+  }): Promise<void> {
     const { error } = await this.supabase
       .from('conversations')
-      .update({ emergency_alerted_at: null })
+      .update({ emergency_alerted_at: input.alertedAt.toISOString() })
       .eq('tenant_id', input.tenantId)
       .eq('id', input.conversationId);
 
     if (error) {
-      throw toRepositoryError('Failed to release emergency alert', error);
+      throw toRepositoryError('Failed to record emergency alert', error);
     }
   }
 

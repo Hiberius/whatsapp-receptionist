@@ -140,13 +140,7 @@ const contracts: BoundaryContract[] = [
   {
     file: 'src/server/conversations/escalation.ts',
     className: 'SupabaseEscalationRepository',
-    methodName: 'claimEmergencyAlert',
-    requiredGuards: [".eq('tenant_id', input.tenantId)", ".eq('id', input.conversationId)"],
-  },
-  {
-    file: 'src/server/conversations/escalation.ts',
-    className: 'SupabaseEscalationRepository',
-    methodName: 'releaseEmergencyAlert',
+    methodName: 'recordEmergencyAlert',
     requiredGuards: [".eq('tenant_id', input.tenantId)", ".eq('id', input.conversationId)"],
   },
   {
