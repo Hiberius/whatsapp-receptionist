@@ -10,7 +10,7 @@ import { env } from '@/lib/env';
  * down, `*.*.<field>` two.
  */
 const redactPaths: string[] = [
-  // Credenziali e header
+  // Credentials and headers
   'password',
   'token',
   'apiKey',
@@ -32,7 +32,7 @@ const redactPaths: string[] = [
   '*.authorization',
   '*.cookie',
 
-  // Contatti
+  // Contact details
   'email',
   'phone',
   'phoneNumber',
@@ -45,7 +45,7 @@ const redactPaths: string[] = [
   '*.whatsapp_number',
   '*.whatsappNumber',
 
-  // PII fiscali italiane
+  // Italian tax and bank identifiers
   'fiscal_code',
   'fiscalCode',
   'tax_id',
@@ -87,7 +87,7 @@ const redactPaths: string[] = [
   '*.address.zip',
   '*.address.postal_code',
 
-  // Contenuto messaggi e media
+  // Message text and media
   'messageBody',
   'body',
   '*.messageBody',

@@ -1,6 +1,5 @@
-// Test per SupabaseWhatsAppWebhookRepository: copre i metodi piu' critici per
-// idempotency (recordWebhookEvent unique-violation), tenant resolution con
-// fallback, optedOut detection e increment usage.
+// The database side of the webhook: duplicate events, whose number a message was
+// sent to, opt-outs and usage counts.
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -31,9 +30,9 @@ const state: {
   eqCalls: Array<{ table: string; column: unknown; value: unknown }>;
   insertOps: Array<{ table: string; payload: unknown }>;
   updateOps: Array<{ table: string; payload: unknown }>;
-  // Coda di risultati per .single() in ordine FIFO
+  // Answers for `.single()`, first in first out.
   singleQueue: FromResult[];
-  // Coda per .maybeSingle() in ordine FIFO
+  // The same for `.maybeSingle()`.
   maybeSingleQueue: FromResult[];
   // For updates and upserts that end with `.eq(...).eq(...)`.
   updateError: unknown;
@@ -57,7 +56,7 @@ function makeBuilder(table: string): FluentBuilder {
 
   const builder: FluentBuilder = {
     select: () => {
-      // No-op: passa attraverso
+      // Nothing to do: the chain goes on.
       return builder;
     },
     insert: (payload: unknown) => {
@@ -102,7 +101,7 @@ function makeBuilder(table: string): FluentBuilder {
     maybeSingle: async () => popOrDefault(state.maybeSingleQueue),
   };
 
-  // lastOp evita warning lint senza usarlo
+  // Read once, so the linter does not call it unused.
   void lastOp;
 
   return builder;
@@ -152,18 +151,18 @@ describe('SupabaseWhatsAppWebhookRepository.recordWebhookEvent', () => {
       payload: { foo: 'bar' },
     });
 
-    // Assert: insert riuscito senza unique-violation, quindi duplicate=false
+    // The insert went through, so it is not a duplicate.
     expect(result).toEqual({ eventId: 'evt_1', duplicate: false });
   });
 
   it('detects duplicate via unique violation 23505 and resolves existing event', async () => {
     // Arrange:
-    // 1. Prima single (insert) ritorna error con code 23505
+    // 1. The insert fails with code 23505.
     state.singleQueue.push({
       data: null,
       error: { code: '23505', message: 'duplicate key' },
     });
-    // 2. Seconda single (resolveExistingWebhookEvent select) ritorna l'evento gia' processato
+    // 2. The read that follows finds the event already processed.
     state.singleQueue.push({
       data: {
         id: 'evt_existing',
@@ -189,7 +188,7 @@ describe('SupabaseWhatsAppWebhookRepository.recordWebhookEvent', () => {
   });
 
   it('rethrows non-unique-violation errors as upstream_error AppError', async () => {
-    // Arrange: error code generico
+    // Arrange: any other error code
     state.singleQueue.push({
       data: null,
       error: { code: '08000', message: 'connection error' },
@@ -227,9 +226,9 @@ describe('SupabaseWhatsAppWebhookRepository.resolveTenantByPhoneNumberId', () =>
   });
 
   it('falls back to config.phone_number_id contains when direct returns null', async () => {
-    // Arrange: prima maybeSingle ritorna null (no direct)
+    // Arrange: the direct lookup finds nothing
     state.maybeSingleQueue.push({ data: null, error: null });
-    // seconda maybeSingle (fallback contains) ritorna integration
+    // and the fallback finds the integration.
     state.maybeSingleQueue.push({
       data: { id: 'integration_fb', tenant_id: 'tenant_fb' },
       error: null,
@@ -389,7 +388,7 @@ describe('SupabaseWhatsAppWebhookRepository.incrementUsage', () => {
  * Messages come from a public webhook and are written with the service role,
  * which row level security does not stop. These filters keep businesses apart.
  */
-describe('SupabaseWhatsAppWebhookRepository — isolamento tenant', () => {
+describe('SupabaseWhatsAppWebhookRepository, businesses kept apart', () => {
   function tenantFilters(): Array<{ table: string; column: unknown; value: unknown }> {
     return state.eqCalls.filter((call) => call.column === 'tenant_id');
   }

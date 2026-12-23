@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
  * during tests. Keep the paths below in step with `src/lib/logging/logger.ts`.
  */
 const REDACT_PATHS: string[] = [
-  // Credenziali e header
+  // Credentials and headers
   'password',
   'token',
   'apiKey',
@@ -29,7 +29,7 @@ const REDACT_PATHS: string[] = [
   '*.refresh_token',
   '*.authorization',
   '*.cookie',
-  // Contatti
+  // Contact details
   'email',
   'phone',
   'phoneNumber',
@@ -41,7 +41,7 @@ const REDACT_PATHS: string[] = [
   '*.phoneNumber',
   '*.whatsapp_number',
   '*.whatsappNumber',
-  // PII fiscali italiane
+  // Italian tax and bank identifiers
   'fiscal_code',
   'fiscalCode',
   'tax_id',
@@ -62,7 +62,7 @@ const REDACT_PATHS: string[] = [
   '*.vat',
   'iban',
   '*.iban',
-  // Dati cliente
+  // Customer data
   'customer_name',
   'customerName',
   '*.customer_name',
@@ -81,7 +81,7 @@ const REDACT_PATHS: string[] = [
   '*.address.city',
   '*.address.zip',
   '*.address.postal_code',
-  // Contenuto messaggi e media
+  // Message text and media
   'messageBody',
   'body',
   '*.messageBody',

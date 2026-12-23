@@ -52,7 +52,7 @@ describe('POST /api/onboarding/tenant rate limit', () => {
     const { POST } = await import('@/app/api/onboarding/tenant/route');
     const policyLimit = RATE_LIMIT_POLICIES.onboarding.limit;
 
-    // Le prime `limit` chiamate (10) devono passare con 200.
+    // The first ten calls pass.
     for (let attempt = 1; attempt <= policyLimit; attempt += 1) {
       const response = await POST(buildRequest());
       expect(response.status, `attempt ${attempt} should succeed`).toBe(200);

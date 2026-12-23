@@ -17,7 +17,7 @@ import { createGdprDeleteService } from '@/server/gdpr/data-delete';
 export const runtime = 'nodejs';
 
 const DeleteAccountBodySchema = z.object({
-  confirmationPhrase: z.literal('ELIMINA DEFINITIVAMENTE'),
+  confirmationPhrase: z.literal('DELETE PERMANENTLY'),
 });
 
 const CancelDeletionBodySchema = z.object({

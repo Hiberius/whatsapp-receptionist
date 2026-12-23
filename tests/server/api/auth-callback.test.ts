@@ -56,11 +56,14 @@ describe('GET /auth/callback', () => {
     expect(await follow('')).toBe('https://reception.example.test/login?error=incomplete_link');
   });
 
-  it('ignores a destination on another site', async () => {
-    expect(await follow('?code=abc&next=https%3A%2F%2Fevil.example')).toBe(
-      'https://reception.example.test/dashboard',
-    );
-  });
+  it.each(['https%3A%2F%2Fevil.example', '%2F%2Fevil.example', '%2F%09%2Fevil.example'])(
+    'ignores a destination on another site: %s',
+    async (next) => {
+      expect(await follow(`?code=abc&next=${next}`)).toBe(
+        'https://reception.example.test/dashboard',
+      );
+    },
+  );
 });
 
 async function follow(query: string): Promise<string | null> {

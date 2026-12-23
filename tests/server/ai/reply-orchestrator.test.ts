@@ -40,7 +40,7 @@ describe('ReplyOrchestrator.createReply (rule-based fallback)', () => {
     // Act
     const plan = await orchestrator.createReply(baseInput);
 
-    // Assert: classification e shouldReply attivi, disclosure presente
+    // Assert: classified, answered, with the disclosure
     expect(plan.shouldReply).toBe(true);
     expect(plan.classification.intent).toBe('booking_request');
     expect(plan.replyText).toContain('sono Ava');
@@ -59,7 +59,7 @@ describe('ReplyOrchestrator.createReply (rule-based fallback)', () => {
     // Act
     const plan = await orchestrator.createReply({ ...baseInput, aiDisclosureEnabled: false });
 
-    // Assert: nessun prefix "Ciao, sono ..."
+    // Assert: no disclosure in front
     expect(plan.replyText).not.toContain('sono Ava');
     expect(plan.replyText).toBeTruthy();
     expect(plan.shouldReply).toBe(true);
@@ -159,7 +159,7 @@ describe('ReplyOrchestrator.createReply (domain reply generator)', () => {
     // Act
     const plan = await orchestrator.createReply(baseInput);
 
-    // Assert: nessun disclosure su null
+    // Assert: no disclosure without a reply
     expect(plan.replyText).toBeNull();
     expect(plan.shouldReply).toBe(false);
   });
@@ -199,13 +199,13 @@ describe('ReplyOrchestrator.createReply (context provider)', () => {
       conversationId: 'conv_1',
     });
 
-    // Assert: context provider chiamato con i campi attesi
+    // Assert: the context was asked for with these fields
     expect(provider.load).toHaveBeenCalledWith({
       tenantId: 'tenant_1',
       conversationId: 'conv_1',
       query: baseInput.text,
     });
-    // Generator riceve il context
+    // The generator receives it.
     const generateCall = (generator.generate as ReturnType<typeof vi.fn>).mock.calls[0]?.[0];
     expect(generateCall).toMatchObject({ context: fakeContext });
   });
@@ -243,7 +243,7 @@ describe('ReplyOrchestrator.createReply (context provider)', () => {
       conversationId: 'conv_1',
     });
 
-    // Assert: il rule-based body parte e il metadata contiene il fallbackReason
+    // Assert: the fixed reply leaves, and the metadata says why
     expect(plan.shouldReply).toBe(true);
     expect(plan.replyText).toContain('orari');
     const metadata = plan.metadata as { aiContext: { fallbackReason: string } };

@@ -35,9 +35,9 @@ const state: {
   updateOps: Array<{ table: string; payload: unknown }>;
   // For chains that are awaited without `.single()`, such as lists.
   thenableQueue: FromResult[];
-  // queue per .maybeSingle()
+  // Answers for `.maybeSingle()`.
   maybeSingleQueue: FromResult[];
-  // errore per chain di update/insert/upsert chiusi via .eq().eq()
+  // The error of writes that end with `.eq().eq()`.
   updateThenable: FromResult | null;
 } = {
   fromCalls: [],
@@ -373,7 +373,7 @@ describe('SupabaseConversationInboxRepository.recordAuditLog', () => {
  * stop. These `tenant_id` filters are what keeps businesses apart, so every
  * read must carry its own.
  */
-describe('SupabaseConversationInboxRepository — isolamento tenant', () => {
+describe('SupabaseConversationInboxRepository, businesses kept apart', () => {
   function tenantFilters(): Array<{ table: string; column: unknown; value: unknown }> {
     return state.eqCalls.filter((call) => call.column === 'tenant_id');
   }

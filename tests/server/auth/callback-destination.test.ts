@@ -17,17 +17,29 @@ describe('safeDestination', () => {
   });
 
   it('refuses the full address of another site', () => {
-    expect(safeDestination('https://sito-malevolo.example')).toBe('/dashboard');
-    expect(safeDestination('http://sito-malevolo.example/login')).toBe('/dashboard');
+    expect(safeDestination('https://evil.example')).toBe('/dashboard');
+    expect(safeDestination('http://evil.example/login')).toBe('/dashboard');
   });
 
   it('refuses //host, which browsers read as a full address', () => {
-    expect(safeDestination('//sito-malevolo.example')).toBe('/dashboard');
+    expect(safeDestination('//evil.example')).toBe('/dashboard');
   });
 
   it('refuses backslashes, which some browsers turn into slashes', () => {
-    expect(safeDestination('/\\sito-malevolo.example')).toBe('/dashboard');
-    expect(safeDestination('\\\\sito-malevolo.example')).toBe('/dashboard');
+    expect(safeDestination('/\\evil.example')).toBe('/dashboard');
+    expect(safeDestination('\\\\evil.example')).toBe('/dashboard');
+  });
+
+  it.each(['/\t/evil.example', '/\n/evil.example', '/\r/evil.example', '\t//evil.example'])(
+    'refuses %j: URL parsers drop tabs and newlines, and //host is left',
+    (candidate) => {
+      expect(safeDestination(candidate)).toBe('/dashboard');
+    },
+  );
+
+  it('refuses dots that resolve to //host', () => {
+    expect(safeDestination('/.//evil.example')).toBe('/dashboard');
+    expect(safeDestination('/a/..//evil.example')).toBe('/dashboard');
   });
 
   it('refuses schemes other than http', () => {

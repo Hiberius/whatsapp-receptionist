@@ -30,7 +30,7 @@ const baseRequest: SdiInvoiceRequest = {
 };
 
 describe('SdiInvoicingService', () => {
-  it('crea una fattura elettronica e ritorna external id', async () => {
+  it('creates an electronic invoice and returns its id', async () => {
     const fetchFn = vi.fn().mockResolvedValue(
       new Response(
         JSON.stringify({
@@ -62,7 +62,7 @@ describe('SdiInvoicingService', () => {
     expect(result.sdiTransmittedAt).toBeInstanceOf(Date);
   });
 
-  it('lancia upstream_error se la API risponde con errore', async () => {
+  it('throws upstream_error when the API answers with an error', async () => {
     const fetchFn = vi
       .fn()
       .mockResolvedValue(new Response('Bad request', { status: 400 })) as unknown as typeof fetch;
@@ -80,7 +80,7 @@ describe('SdiInvoicingService', () => {
     });
   });
 
-  it('valida P.IVA italiana (11 cifre)', async () => {
+  it('accepts only an Italian VAT number of 11 digits', async () => {
     const service = createSdiInvoicingService({
       apiToken: 'test-token',
       companyId: 'test-company',
@@ -93,13 +93,13 @@ describe('SdiInvoicingService', () => {
         ...baseRequest,
         customer: {
           ...baseRequest.customer,
-          vatNumber: '123', // troppo corta
+          vatNumber: '123', // too short
         },
       }),
     ).rejects.toThrow();
   });
 
-  it('mappa paymentMethod ai codici SDI corretti', async () => {
+  it('turns the payment method into its SDI code', async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(
         JSON.stringify({
@@ -130,7 +130,7 @@ describe('SdiInvoicingService', () => {
     expect(callBody.data.ei_data.payment_method).toBe('MP19');
   });
 
-  it('lancia internal se token o company id mancano', () => {
+  it('throws internal when the token or the company id is missing', () => {
     expect(() =>
       createSdiInvoicingService({
         apiToken: '',

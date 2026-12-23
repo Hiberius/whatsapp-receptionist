@@ -35,7 +35,7 @@ describe('getSecureCookieOptions', () => {
     expect(options.maxAge).toBe(0);
     expect(options.expires).toBe(expires);
     expect(options.path).toBe('/custom');
-    // I default di sicurezza restano in piedi.
+    // The safe defaults are still there.
     expect(options.httpOnly).toBe(true);
     expect(options.sameSite).toBe('lax');
   });

@@ -73,7 +73,7 @@ function readPayload(call: FetchCall): Record<string, unknown> {
 }
 
 describe('ResendEmailSender', () => {
-  it('POSTa il payload Resend corretto con Authorization Bearer', async () => {
+  it('sends Resend the right body with the API key', async () => {
     const { fetchFn, calls } = createRecordingFetch(() => jsonResponse({ id: 'msg_123' }));
     const { log } = createRecordingLogger();
 
@@ -315,7 +315,7 @@ describe('sendEmailQuietly', () => {
 });
 
 describe('maskRecipient', () => {
-  it('mantiene solo iniziale e dominio', () => {
+  it('keeps the first letter and the domain', () => {
     expect(maskRecipient('mario.rossi@studio.it')).toBe('m***@studio.it');
   });
 

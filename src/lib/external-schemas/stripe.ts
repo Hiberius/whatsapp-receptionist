@@ -17,23 +17,17 @@ export function isStripeCheckoutSession(value: unknown): value is Stripe.Checkou
   );
 }
 
-/**
- * Type guard per Stripe Subscription.
- */
+/** True for a Subscription. */
 export function isStripeSubscription(value: unknown): value is Stripe.Subscription {
   return isPlainObject(value) && value.object === 'subscription' && typeof value.id === 'string';
 }
 
-/**
- * Type guard per Stripe Invoice.
- */
+/** True for an Invoice. */
 export function isStripeInvoice(value: unknown): value is Stripe.Invoice {
   return isPlainObject(value) && value.object === 'invoice';
 }
 
-/**
- * Type guard per Stripe Customer.
- */
+/** True for a Customer. */
 export function isStripeCustomer(value: unknown): value is Stripe.Customer {
   return isPlainObject(value) && value.object === 'customer' && typeof value.id === 'string';
 }

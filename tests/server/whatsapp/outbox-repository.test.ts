@@ -13,7 +13,7 @@ vi.mock('@/lib/supabase/admin', () => ({
   createSupabaseAdminClient: vi.fn(() => adminClientMock),
 }));
 
-// Importazione differita dopo vi.mock.
+// Imported after vi.mock.
 const { SupabaseWhatsAppOutboxRepository } = await import('@/server/whatsapp/outbox-repository');
 
 describe('SupabaseWhatsAppOutboxRepository.claimReadyJobs', () => {
@@ -47,7 +47,7 @@ describe('SupabaseWhatsAppOutboxRepository.claimReadyJobs', () => {
       lockTtlSeconds: 30,
     });
 
-    // Assert: shape del DTO + parsing date
+    // Assert: the fields, and dates as Date
     expect(jobs).toEqual([
       {
         id: 'job_1',

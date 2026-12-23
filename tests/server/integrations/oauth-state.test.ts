@@ -149,6 +149,11 @@ describe('safeRelativeReturnTo', () => {
     expect(safeRelativeReturnTo('   ')).toBe('/settings');
   });
 
+  it('refuses a path that resolves to //host, which browsers read as another site', () => {
+    expect(safeRelativeReturnTo('/.//evil.example')).toBe('/settings');
+    expect(safeRelativeReturnTo('/\t/evil.example')).toBe('/settings');
+  });
+
   it('preserves a safe relative path with query and hash', () => {
     // Act + Assert
     expect(safeRelativeReturnTo('/settings?tab=calendar')).toBe('/settings?tab=calendar');

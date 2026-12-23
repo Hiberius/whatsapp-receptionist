@@ -16,7 +16,7 @@ export interface WhatsAppConnectionInput {
   readonly tenantId: string;
   /** The provider's `phone_number_id`: the webhook finds the business by it. */
   readonly phoneNumberId: string;
-  /** Numero in formato leggibile, mostrato in interfaccia. */
+  /** The number as people read it, shown in the app. */
   readonly displayPhoneNumber: string;
   /** The provider's API key for this number. Stored encrypted. */
   readonly apiKey: string;

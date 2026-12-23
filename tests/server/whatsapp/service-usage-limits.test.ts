@@ -39,7 +39,7 @@ const ctx: ProcessWhatsAppWebhookContext = {
 
 describe('WhatsAppWebhookService.processPayload (edge cases)', () => {
   it('rejects payload that produces zero processable events', async () => {
-    // Arrange: payload Zod-valido ma con entry vuoto -> nessun evento estraibile
+    // Arrange: a valid payload with an empty `entry`, so there is no event in it
     const repo = new MinimalRepo();
     const service = new WhatsAppWebhookService(repo);
     const emptyPayload = WhatsAppWebhookPayloadSchema.parse({
@@ -56,7 +56,7 @@ describe('WhatsAppWebhookService.processPayload (edge cases)', () => {
   it('marks unresolved tenant when phone_number_id has no integration', async () => {
     // Arrange
     const repo = new MinimalRepo();
-    // tenants vuoto: nessuna risoluzione
+    // No business has this number.
     const service = new WhatsAppWebhookService(repo);
 
     // Act
@@ -129,7 +129,7 @@ describe('WhatsAppWebhookService.processPayload (usageLimits hook)', () => {
     // Act
     await service.processPayload(textPayload('wamid.dup'), ctx);
 
-    // Assert: con created=false (duplicato a livello messages) il service salta usage hook
+    // Assert: the message was already there, so it is not counted twice
     expect(usageLimits.registerInboundConversation).not.toHaveBeenCalled();
   });
 });

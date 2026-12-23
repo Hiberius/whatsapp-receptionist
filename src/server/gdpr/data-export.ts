@@ -186,7 +186,7 @@ export class GdprExportService {
     const totalRows = conversations.length + messages.length + appointments.length + optOuts.length;
 
     if (totalRows === 0) {
-      // GDPR no-leak: rispondiamo 404, non 403 ne stringa generica.
+      // 404 and not 403: the answer must not say that the customer exists elsewhere.
       throw new AppError('not_found', 'No data found for the given customer');
     }
 

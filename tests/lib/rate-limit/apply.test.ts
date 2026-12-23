@@ -17,7 +17,7 @@ describe('applyRateLimit', () => {
   });
 
   it('allows up to `limit` requests for a given identifier and denies the next one', async () => {
-    // settingsWrite: 30 / minuto. Usiamo 30 chiamate consentite + 1 negata.
+    // settingsWrite allows 30 calls a minute: 30 pass, the next one does not.
     const policyKey = 'settingsWrite';
     const identifier = { kind: 'tenantId', value: 'tenant-A' } as const;
     const { limit } = RATE_LIMIT_POLICIES[policyKey];
@@ -50,7 +50,7 @@ describe('applyRateLimit', () => {
   });
 
   it('isolates buckets by policy (different policies are independent)', async () => {
-    // Esauriamo la policy onboarding per user-1.
+    // Use up the onboarding policy for user-1.
     const onboardingLimit = RATE_LIMIT_POLICIES.onboarding.limit;
     for (let i = 0; i < onboardingLimit; i += 1) {
       await applyRateLimit('onboarding', { kind: 'userId', value: 'user-1' });
@@ -68,7 +68,7 @@ describe('applyRateLimit', () => {
     const policyKey = 'settingsWrite';
     const { limit } = RATE_LIMIT_POLICIES[policyKey];
 
-    // Esauriamo per tenantId='shared'.
+    // Use it up for tenantId 'shared'.
     for (let i = 0; i < limit; i += 1) {
       await applyRateLimit(policyKey, { kind: 'tenantId', value: 'shared' });
     }
@@ -79,7 +79,7 @@ describe('applyRateLimit', () => {
   });
 
   it('returns retryAfter >= 0 in the AppError on denial', async () => {
-    const policyKey = 'gdprExport'; // limit=1, una chiamata satura.
+    const policyKey = 'gdprExport'; // Limit 1: one call uses it up.
     await applyRateLimit(policyKey, { kind: 'userId', value: 'user-export' });
 
     try {

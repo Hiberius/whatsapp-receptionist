@@ -234,7 +234,7 @@ class FattureInCloudService implements SdiInvoicingService {
   private mapPaymentMethod(method: SdiInvoiceRequest['paymentMethod']): string {
     switch (method) {
       case 'card':
-        return 'MP08'; // Carta di credito
+        return 'MP08'; // Credit card
       case 'sepa_direct_debit':
         return 'MP19'; // SEPA direct debit
       case 'wire_transfer':

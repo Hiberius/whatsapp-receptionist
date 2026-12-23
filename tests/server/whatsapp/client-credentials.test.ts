@@ -17,7 +17,7 @@ const ENCRYPTION_KEY = 'test-secret-with-at-least-32-characters';
 const API_URL = 'https://waba-v2.360dialog.io';
 const now = new Date('2026-04-25T08:00:00.000Z');
 
-describe('credenziali WhatsApp per tenant', () => {
+describe('WhatsApp credentials, one set per business', () => {
   beforeEach(() => {
     process.env.INTEGRATION_CREDENTIALS_ENCRYPTION_KEY = ENCRYPTION_KEY;
   });

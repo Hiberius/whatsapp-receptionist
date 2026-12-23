@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
+import { safeDestination } from '@/lib/auth/safe-destination';
 import { AppError } from '@/lib/errors/app-error';
 
 export type GoogleCalendarOAuthState = {
@@ -53,21 +54,7 @@ export function verifyOAuthState(input: {
 }
 
 export function safeRelativeReturnTo(value: string | null | undefined): string {
-  if (!value?.trim()) {
-    return '/settings';
-  }
-
-  try {
-    const parsed = new URL(value, 'http://app.local');
-
-    if (parsed.origin !== 'http://app.local') {
-      return '/settings';
-    }
-
-    return `${parsed.pathname}${parsed.search}${parsed.hash}`;
-  } catch {
-    return '/settings';
-  }
+  return safeDestination(value, '/settings');
 }
 
 function parseStatePayload(encodedPayload: string): GoogleCalendarOAuthState {
