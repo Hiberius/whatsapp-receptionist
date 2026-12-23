@@ -1,25 +1,58 @@
-<h1 align="center">WhatsApp Receptionist</h1>
+<p align="center">
+<picture>
+  <source media="(max-width: 600px)" srcset="docs/media/cover-tall.svg">
+  <img src="docs/media/cover.svg" width="100%" alt="WhatsApp Receptionist, by Generation L. You close at six. It does not. Outside a closed dental practice, a customer asks to come in on Saturday: the bell on the counter rings, the assistant offers three times and books the first.">
+</picture>
+</p>
+
+<h1 align="center">The open-source AI receptionist for WhatsApp</h1>
 
 <p align="center">
-  <strong>An open-source AI receptionist for WhatsApp.</strong><br>
-  It answers your customers, books their appointments and calls you when a person is needed.
+  It answers your customers, books their appointments and calls you when a person is needed.<br>
+  For clinics, salons, studios, and everybody else who works by appointment.
 </p>
 
 <p align="center">
   <a href="#upgraded-with-claude-opus-56"><img alt="Upgraded with Claude Opus 5.6" src="https://img.shields.io/badge/upgraded_with-Claude_Opus_5.6-d12d6c?style=flat-square&logo=claude&logoColor=white&labelColor=1d1a1e"></a>
-  <a href="https://github.com/Hiberius/whatsapp-receptionist/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/Hiberius/whatsapp-receptionist?style=flat-square&color=1d1a1e&labelColor=1d1a1e"></a>
+  <a href="https://github.com/Hiberius/whatsapp-receptionist/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/Hiberius/whatsapp-receptionist?style=flat-square&color=f0745a&labelColor=1d1a1e"></a>
   <a href="https://github.com/Hiberius/whatsapp-receptionist/actions/workflows/ci.yml"><img alt="Tests" src="https://img.shields.io/github/actions/workflow/status/Hiberius/whatsapp-receptionist/ci.yml?branch=main&style=flat-square&label=tests&labelColor=1d1a1e"></a>
-  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-1d1a1e?style=flat-square&labelColor=1d1a1e"></a>
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-1f6a4b?style=flat-square&labelColor=1d1a1e"></a>
+  <a href="https://github.com/Hiberius/whatsapp-receptionist"><img alt="Stars" src="https://img.shields.io/github/stars/Hiberius/whatsapp-receptionist?style=flat-square&color=f8b57f&labelColor=1d1a1e"></a>
+  <a href="https://github.com/Hiberius/whatsapp-receptionist/forks"><img alt="Forks" src="https://img.shields.io/github/forks/Hiberius/whatsapp-receptionist?style=flat-square&color=f8b57f&labelColor=1d1a1e"></a>
+  <a href="https://github.com/Hiberius/whatsapp-receptionist/commits/main"><img alt="Last commit" src="https://img.shields.io/github/last-commit/Hiberius/whatsapp-receptionist?style=flat-square&color=6168b3&labelColor=1d1a1e"></a>
+  <a href="CONTRIBUTING.md"><img alt="Contributions welcome" src="https://img.shields.io/badge/contributions-welcome-1f6a4b?style=flat-square&labelColor=1d1a1e"></a>
 </p>
 
 <p align="center">
+  <a href="#what-it-is-made-of"><img alt="TypeScript 5.9, strict" src="https://img.shields.io/badge/TypeScript-5.9_strict-3178c6?style=flat-square&logo=typescript&logoColor=white"></a>
+  <a href="#what-it-is-made-of"><img alt="Next.js 15" src="https://img.shields.io/badge/Next.js-15-000000?style=flat-square&logo=nextdotjs&logoColor=white"></a>
+  <a href="#what-it-is-made-of"><img alt="React 19" src="https://img.shields.io/badge/React-19-087ea4?style=flat-square&logo=react&logoColor=white"></a>
+  <a href="#what-it-is-made-of"><img alt="Node.js 22" src="https://img.shields.io/badge/Node.js-22-3c873a?style=flat-square&logo=nodedotjs&logoColor=white"></a>
+  <a href="#what-it-is-made-of"><img alt="PostgreSQL on Supabase" src="https://img.shields.io/badge/PostgreSQL-on_Supabase-336791?style=flat-square&logo=postgresql&logoColor=white"></a>
+  <a href="#what-it-is-made-of"><img alt="Claude Opus 5.6 and Haiku 5.5" src="https://img.shields.io/badge/Claude-Opus_5.6_%2B_Haiku_5.5-d97757?style=flat-square&logo=claude&logoColor=white"></a>
+  <a href="#what-it-is-made-of"><img alt="WhatsApp Business API" src="https://img.shields.io/badge/WhatsApp-Business_API-128c4b?style=flat-square&logo=whatsapp&logoColor=white"></a>
+  <a href="#what-it-is-made-of"><img alt="Google Calendar" src="https://img.shields.io/badge/Google_Calendar-sync-3367d6?style=flat-square&logo=googlecalendar&logoColor=white"></a>
+  <a href="#what-it-is-made-of"><img alt="ElevenLabs voice notes" src="https://img.shields.io/badge/ElevenLabs-voice_notes-1d1a1e?style=flat-square&logo=elevenlabs&logoColor=white"></a>
+  <a href="#what-it-is-made-of"><img alt="Stripe" src="https://img.shields.io/badge/Stripe-plans-635bff?style=flat-square&logo=stripe&logoColor=white"></a>
+  <a href="#what-it-is-made-of"><img alt="Docker" src="https://img.shields.io/badge/Docker-ready-1d63ed?style=flat-square&logo=docker&logoColor=white"></a>
+  <a href="#what-it-is-made-of"><img alt="Vercel" src="https://img.shields.io/badge/Vercel-ready-000000?style=flat-square&logo=vercel&logoColor=white"></a>
+</p>
+
+<p align="center">
+  <a href="#see-it-work">See it work</a> ·
+  <a href="#what-it-does">What it does</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#how-it-works">How it works</a> ·
   <a href="#compared-with-n8n-and-meta-business-agent">Comparison</a> ·
   <a href="docs/FAQ.md">FAQ</a> ·
-  <a href="docs/DEPLOYMENT.md">Going live</a> ·
   <a href="#work-with-us"><strong>Work with us</strong></a>
 </p>
+
+**Want it on your number without installing anything?** We are [Generation L](https://generationl.agency/?utm_source=github&utm_campaign=whatsapp-receptionist), we made it, and we set it up for businesses. [Get a proposal](https://generationl.agency/get-a-proposal?utm_source=github&utm_campaign=whatsapp-receptionist) or write to [christian@generationl.agency](mailto:christian@generationl.agency?subject=WhatsApp%20Receptionist).
+
+## See it work
+
+The practice closed at six. At 9:04 pm Sofia asks what teeth whitening costs, then if she can have it on Saturday. At 9:06 she knows the price and has an appointment, and nobody on the team has touched a phone.
 
 <p>
 <picture>
@@ -30,23 +63,25 @@
 
 <p align="center"><em>Real screens of the app, running without a Claude key. The dental practice is made up: <code>npm run demo</code> creates it.</em></p>
 
-**Want it on your number without installing anything?** We are [Generation L](https://generationl.agency/?utm_source=github&utm_campaign=whatsapp-receptionist), we made it, and we set it up for businesses. [Get a proposal](https://generationl.agency/get-a-proposal?utm_source=github&utm_campaign=whatsapp-receptionist) or write to [christian@generationl.agency](mailto:christian@generationl.agency?subject=WhatsApp%20Receptionist).
-
-## It is 9 pm and someone wants to book
-
-The practice closed at six. At 9:04 Sofia asks what teeth whitening costs, then if she can have it on Saturday. At 9:06 she knows the price and has an appointment, and nobody on the team has touched a phone.
-
-This is a WhatsApp AI receptionist and appointment bot for clinics, salons, studios and anyone else who works by appointment. You run it on your own server, with your own data, under the MIT license.
+You run it on your own server, with your own data, under the MIT license.
 
 ## What it does
 
 ### Books appointments in the chat
+
+<img src="docs/media/panel-booking.svg" width="100%" alt="A customer asks: Saturday morning? The free place on Saturday in the calendar becomes the appointment of Sofia, at ten.">
 
 Customers write the way they always do: "Saturday morning?", "next week after 5pm", "venerdì pomeriggio". The app reads the date, checks your opening hours, the length of the service and what is already taken, Google Calendar included, and offers up to three times. They move or cancel in the same chat.
 
 A language model never decides whether 3 pm is free. That part is code, and the database refuses two appointments in the same slot.
 
 ### Calls a person when one is needed
+
+<img src="docs/media/panel-handoff.svg" width="100%" alt="A customer writes: my tooth is bleeding! The bell rings, and Maya from the practice answers: come straight in, I will see you now.">
+
+An emergency, a legal threat, a customer who asks for someone: the conversation goes to the top of your screen, your team gets an email if you have connected an email service, and the customer hears that somebody is coming. From then on the assistant is silent in that chat until you hand it back.
+
+A list of warning signs is checked before any AI reads the message, and the model is told to call a person too. No list catches every way of describing an emergency, so try it with the words your customers use.
 
 <p>
 <picture>
@@ -55,11 +90,9 @@ A language model never decides whether 3 pm is free. That part is code, and the 
 </picture>
 </p>
 
-An emergency, a legal threat, a customer who asks for someone: the conversation goes to the top of your screen, your team gets an email if you have connected an email service, and the customer hears that somebody is coming. From then on the assistant is silent in that chat until you hand it back.
-
-A list of warning signs is checked before any AI reads the message, and the model is told to call a person too. No list catches every way of describing an emergency, so try it with the words your customers use.
-
 ### Knows your prices and your house rules
+
+<img src="docs/media/panel-prices.svg" width="100%" alt="A customer asks: how much is whitening? Three price tags: whitening 290 dollars, a filling 180 dollars, an aligner consultation free.">
 
 Prices, services and opening hours come from your settings. For everything else, from parking to aftercare, you write notes in plain words and the assistant answers from those.
 
@@ -72,13 +105,21 @@ Prices, services and opening hours come from your settings. For everything else,
 
 ### Listens to voice notes, sends reminders, stops when asked
 
+<img src="docs/media/panel-voice.svg" width="100%" alt="A voice note of fourteen seconds becomes text: hi, can I move my appointment to Thursday?">
+
 With an ElevenLabs key, voice notes are transcribed and answered in writing. Once Meta has approved your templates, reminders leave 24 hours and one hour before the appointment. A customer who writes STOP gets no more messages.
 
 ### Works for one business or for all your clients
 
+<img src="docs/media/panel-shops.svg" width="100%" alt="A customer asks: is this the barber? Three shops in a row, a dentist, a barber and a garage, each with its own bell.">
+
 One installation can host many businesses. Each has its own number, settings, notes and conversations, kept apart from the others. If you want to sell it as a service, monthly plans with Stripe are already in.
 
 ## One page tells you who is waiting
+
+<img src="docs/media/panel-today.svg" width="100%" alt="You ask: who needs me? Marcus is at the top of the list because he needs a person. Sofia is booked, and the assistant is replying to Leo.">
+
+The first screen of the app is the people who need you, with what they wrote and since when. Under them, the appointments of the day.
 
 <img src="docs/media/today.webp" width="100%" alt="The page of the day: two customers are waiting for a person, with what they wrote and when, and the next appointments below">
 
@@ -98,6 +139,8 @@ On a phone it is the same app, because that is where you will be when Marcus wri
 </p>
 
 ## Upgraded with Claude Opus 5.6
+
+<img src="docs/media/panel-opus.svg" width="100%" alt="Upgraded with Claude Opus 5.6: the whole code, read again line by line.">
 
 For version 0.3 we went through the whole code with Claude Opus 5.6, ran the app against a real database and fixed what did not work. The same model now writes the replies, with Haiku 5.5 sorting the messages before it.
 
@@ -139,23 +182,57 @@ When you want it on a real number, [Going live](docs/DEPLOYMENT.md) covers Supab
 
 ## How it works
 
-```mermaid
-flowchart LR
-    A[WhatsApp] --> B{Fixed rules}
-    B -- emergency --> P[A person]
-    B --> C[Haiku 5.5<br/>what do they want?]
-    C -- an appointment --> D[Booking code<br/>real free times]
-    C -- a question --> E[Opus 5.6<br/>your settings and notes]
-    C -- a person --> P
-    D --> F[Reply]
-    E --> F
-```
+<p>
+<picture>
+  <source media="(max-width: 600px)" srcset="docs/media/flow-tall.svg">
+  <img src="docs/media/flow.svg" width="100%" alt="A WhatsApp message meets the fixed rules first: an emergency goes straight to a person. Then Claude Haiku 5.5 works out what the customer wants. For an appointment, booking code finds the real free times. For a question, Claude Opus 5.6 answers from your settings and notes. If they ask for a person, a person is called.">
+</picture>
+</p>
 
-It is one Next.js app and one Postgres database on Supabase, in TypeScript. Messages travel through the official WhatsApp Business API with [360dialog](https://360dialog.com), voice notes through ElevenLabs, appointments through Google Calendar, payments through Stripe. Everything but the database is optional while you try it.
+1. **Fixed rules read the message first.** Emergencies, legal threats, STOP and requests for a person are caught here, in English and Italian, before any AI.
+2. **Haiku 5.5 sorts what is left.** Is it an appointment, a question, or somebody who wants a human?
+3. **Appointments go to code.** It reads the date, looks for free times and books. No model decides if 3 pm is free.
+4. **Questions go to Opus 5.6**, with your prices, your opening hours and your notes in front of it. If the answer has an amount of money that is not in them, code throws it away.
+5. **The reply leaves at once**, and a job checks every minute that nothing was left behind.
 
 If Claude is slow or down, the customer still gets an answer, written by rules from your settings.
 
 [ARCHITECTURE.md](docs/ARCHITECTURE.md) follows a message from the webhook to the reply. There are also pages on the [database](docs/DATABASE.md) and the [API](docs/API.md).
+
+## What it is made of
+
+One app and one database, in **TypeScript** from the page to the webhook. The database rules are in **SQL**, written by hand so that you can read them. The style is plain **CSS**, without a component library.
+
+<p>
+  <a href="https://github.com/Hiberius/whatsapp-receptionist/search?l=typescript"><img alt="Share of TypeScript in the code" src="https://img.shields.io/github/languages/top/Hiberius/whatsapp-receptionist?style=for-the-badge&logo=typescript&logoColor=white&color=3178c6&labelColor=1d1a1e"></a>
+  <a href="docs/PROJECT-STATUS.md"><img alt="1,057 unit tests" src="https://img.shields.io/badge/unit_tests-1%2C057-1f6a4b?style=for-the-badge&logo=vitest&logoColor=white&labelColor=1d1a1e"></a>
+  <a href="docs/PROJECT-STATUS.md"><img alt="62 database tests" src="https://img.shields.io/badge/database_tests-62-1f6a4b?style=for-the-badge&logo=postgresql&logoColor=white&labelColor=1d1a1e"></a>
+  <a href="docs/PROJECT-STATUS.md"><img alt="48 browser tests" src="https://img.shields.io/badge/browser_tests-48-1f6a4b?style=for-the-badge&logo=googlechrome&logoColor=white&labelColor=1d1a1e"></a>
+  <a href="docs/DATABASE.md"><img alt="22 tables, all with row level security" src="https://img.shields.io/badge/tables-22%2C_all_with_RLS-6168b3?style=for-the-badge&logo=supabase&logoColor=white&labelColor=1d1a1e"></a>
+</p>
+
+| Part | Made with | Good to know |
+| --- | --- | --- |
+| App and API | Next.js 15, React 19, Node.js 22 | Eleven packages at runtime, so there is little to keep up to date |
+| Language | TypeScript 5.9, strict | No `any` in the source, and Zod checks everything that comes in |
+| Database | PostgreSQL on Supabase | Row level security on all 22 tables, tested in CI |
+| AI | Claude Opus 5.6 and Haiku 5.5 | Change the models with two settings, or run without AI |
+| WhatsApp | The official Business API, with [360dialog](https://360dialog.com) | No unofficial clients, which can get a number banned |
+| Voice notes | ElevenLabs | Optional |
+| Calendar | Google Calendar | Optional: the app has its own |
+| Payments | Stripe | Only if you sell it as a service |
+| Tests | Vitest, PGlite, Playwright | The database tests need no Docker |
+| Where it runs | Vercel or Docker | [Both are explained](docs/DEPLOYMENT.md) |
+
+## Who it is for
+
+| You run | They write | It does |
+| --- | --- | --- |
+| A dental practice or a clinic | "My crown came off, can you see me today?" | Offers the next free visit, or calls you if it sounds urgent |
+| A salon or a barber | "How much is a color, and is Friday free?" | Answers with your price list and three times |
+| A studio, for physio, pilates or tattoos | "Can I move tomorrow to next week?" | Finds the appointment and moves it |
+| A garage | "Do you do tires? Are you open now?" | Answers from your services, hours and notes |
+| An agency | "Can you set this up for my clients?" | Gives each client a number and a separate space |
 
 ## Compared with n8n and Meta Business Agent
 
@@ -202,7 +279,7 @@ More in the [FAQ](docs/FAQ.md): your current number, GDPR, emergencies, other mo
 
 ## Work with us
 
-<a href="https://generationl.agency/get-a-proposal?utm_source=github&utm_campaign=whatsapp-receptionist"><img src="docs/media/work-with-us.webp" width="100%" alt="You do not have to install it yourself. We set it up on your number, connect it to the tools you use, or build you something new. Generation L, christian@generationl.agency"></a>
+<a href="https://generationl.agency/get-a-proposal?utm_source=github&utm_campaign=whatsapp-receptionist"><img src="docs/media/panel-hire.svg" width="100%" alt="Want this on your number? We set it up, connect it to the tools you use, or build you something new. Generation L, christian@generationl.agency"></a>
 
 We are Generation L. This repository is a fair sample of how we work: we build things, and we tell you what does not work yet. We take on:
 

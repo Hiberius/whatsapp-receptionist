@@ -1,5 +1,5 @@
 /**
- * The two animations of the README and the share card. They are put together from
+ * The two animations of the README that show the app. They are put together from
  * the markup of the running app, with its styles: the messages, the calendar and
  * the panel of people waiting are the real ones, moved next to each other.
  *
@@ -200,33 +200,3 @@ export function buildScene(scene) {
 export function goTo(moment) {
   for (const animation of document.getAnimations()) animation.currentTime = moment;
 }
-
-/** The picture shown when somebody shares the link. */
-export const CARD_CSS = `
-  html, body { height: 100%; margin: 0; overflow: hidden; background: var(--ink); color: var(--text-on-ink); }
-  .share { display: grid; grid-template-columns: 1fr 1.04fr; gap: 44px; align-items: center; height: 100%; padding: 0 64px; box-sizing: border-box; }
-  .share .name { display: flex; align-items: center; gap: 14px; font-family: var(--font-display); font-size: 28px; font-weight: 600; letter-spacing: -0.01em; }
-  .share .name svg { --mark-bell: var(--ink); width: 40px; height: 40px; }
-  .share h1 { margin: 36px 0 32px; font-size: 74px; line-height: 1; letter-spacing: -0.03em; white-space: nowrap; }
-  .share p { margin: 0; color: var(--text-on-ink-muted); font-size: 24px; line-height: 1.45; }
-  .share p svg { display: inline-block; width: auto; height: 0.82em; margin-right: 0.3em; vertical-align: -0.04em; }
-  .share .chat { display: flex; flex-direction: column; gap: 22px; padding: 36px 32px; border-radius: 22px; background: var(--paper); color: var(--text); font-size: 24px; line-height: 1.38; }
-  .share .bubble { max-width: 92%; padding: 16px 22px; border-radius: 22px; }
-  .share .message-customer .bubble { text-wrap: balance; }
-  .share .message-meta { font-size: 18px; margin-top: 8px; }
-  .share .message-meta span { display: none; }
-  .share .message { max-width: none; margin: 0; }
-`;
-
-/** The invitation to work with us. */
-export const HIRE_CSS = `
-  html, body { height: 100%; margin: 0; overflow: hidden; background: var(--call); color: var(--on-call); }
-  .hire { display: grid; grid-template-columns: 1.35fr 1fr; grid-template-rows: 1fr auto; column-gap: 72px; align-items: center; height: 100%; padding: 48px 64px 40px; box-sizing: border-box; }
-  .hire h2 { margin: 0; color: inherit; font-size: 66px; line-height: 1.02; letter-spacing: -0.03em; white-space: nowrap; }
-  .hire p { margin: 0 0 24px; font-size: 24px; line-height: 1.4; }
-  .hire .button { min-height: 60px; padding: 0 28px; border: 0; border-radius: 10px; font-size: 24px; }
-  .hire footer { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; font-size: 22px; }
-  .hire footer svg { width: auto; height: 22px; }
-  .hire footer strong { font-family: var(--font-display); font-weight: 600; }
-  .hire footer span { margin-left: auto; }
-`;

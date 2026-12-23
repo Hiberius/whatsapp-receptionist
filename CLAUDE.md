@@ -17,7 +17,8 @@ npm run test:db            # all migrations and policies, on PGlite. No Docker
 npm run build && npm run test:e2e
 npm run lint:fix && npm run format
 
-npm run media              # takes the pictures in docs/media again, from the demo
+npm run media              # takes the pictures of the app in docs/media again, from the demo
+npm run draw               # draws the cover, the panels and the share card of the README
 npm run jobs               # runs the scheduled jobs outside Vercel
 ```
 
