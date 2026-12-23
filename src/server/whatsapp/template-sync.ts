@@ -1,7 +1,14 @@
 import { AppError } from '@/lib/errors/app-error';
 import { DEFAULT_LANGUAGE } from '@/lib/i18n/language';
 import { env } from '@/lib/env';
+import { logger } from '@/lib/logging/logger';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
+import { readAll } from '@/lib/supabase/read-all';
+import {
+  whatsAppCredentialsResolver,
+  type WhatsAppCredentialsResolver,
+} from '@/server/whatsapp/client';
+import { WHATSAPP_PROVIDER } from '@/server/whatsapp/webhook-events';
 
 export type SyncedWhatsAppTemplateStatus =
   | 'draft'
@@ -28,11 +35,19 @@ export type SyncWhatsAppTemplatesResult = {
   skippedTemplates: number;
 };
 
+export type SyncAllTemplatesResult = {
+  tenants: number;
+  failedTenants: number;
+  syncedTemplates: number;
+};
+
 export interface WhatsAppTemplateListClient {
-  listTemplates(): Promise<unknown>;
+  /** Templates belong to a WhatsApp number, so each business reads its own. */
+  listTemplates(tenantId: string): Promise<unknown>;
 }
 
 export interface WhatsAppTemplateSyncRepository {
+  listTenantsWithWhatsApp(): Promise<string[]>;
   upsertTemplates(input: {
     tenantId: string;
     templates: SyncedWhatsAppTemplate[];
@@ -46,19 +61,14 @@ export class Dialog360WhatsAppTemplateClient implements WhatsAppTemplateListClie
   constructor(
     private readonly config: {
       apiUrl?: string;
-      apiKey?: string;
+      credentials?: Pick<WhatsAppCredentialsResolver, 'resolve'>;
       fetcher?: FetchLike;
     } = {},
   ) {}
 
-  async listTemplates(): Promise<unknown> {
-    const apiKey = this.config.apiKey ?? env.WHATSAPP_API_KEY;
-
-    if (!apiKey) {
-      throw new AppError('internal', 'WhatsApp API key is not configured', {
-        expose: false,
-      });
-    }
+  async listTemplates(tenantId: string): Promise<unknown> {
+    const credentials = this.config.credentials ?? whatsAppCredentialsResolver();
+    const { apiKey } = await credentials.resolve(tenantId);
 
     const url = new URL('/v1/configs/templates', this.config.apiUrl ?? env.WHATSAPP_API_URL);
     url.searchParams.set('limit', '1000');
@@ -92,11 +102,30 @@ export class WhatsAppTemplateSyncService {
     private readonly repository: WhatsAppTemplateSyncRepository,
   ) {}
 
+  /** What the daily cron runs. One business with a revoked key does not stop the others. */
+  async syncAllTenants(input: { now?: Date } = {}): Promise<SyncAllTemplatesResult> {
+    const tenantIds = await this.repository.listTenantsWithWhatsApp();
+    let failedTenants = 0;
+    let syncedTemplates = 0;
+
+    for (const tenantId of tenantIds) {
+      try {
+        const result = await this.syncTenantTemplates({ tenantId, ...input });
+        syncedTemplates += result.syncedTemplates;
+      } catch (error) {
+        failedTenants += 1;
+        logger.error({ err: error, tenantId }, 'WhatsApp template sync failed for this business');
+      }
+    }
+
+    return { tenants: tenantIds.length, failedTenants, syncedTemplates };
+  }
+
   async syncTenantTemplates(input: {
     tenantId: string;
     now?: Date;
   }): Promise<SyncWhatsAppTemplatesResult> {
-    const rawResponse = await this.client.listTemplates();
+    const rawResponse = await this.client.listTemplates(input.tenantId);
     const rawTemplates = extractTemplateItems(rawResponse);
     const templates = rawTemplates
       .map(normalizeTemplate)
@@ -121,6 +150,26 @@ export class WhatsAppTemplateSyncService {
 export class SupabaseWhatsAppTemplateSyncRepository implements WhatsAppTemplateSyncRepository {
   private readonly supabase = createSupabaseAdminClient();
 
+  async listTenantsWithWhatsApp(): Promise<string[]> {
+    const rows = await readAll<{ tenant_id: string }>(
+      (from, to) =>
+        this.supabase
+          .from('integrations')
+          .select('tenant_id')
+          .eq('provider', WHATSAPP_PROVIDER)
+          .eq('status', 'active')
+          .order('id')
+          .range(from, to),
+      (cause) =>
+        new AppError('upstream_error', 'Failed to list businesses with WhatsApp', {
+          cause,
+          expose: false,
+        }),
+    );
+
+    return [...new Set(rows.map((row) => row.tenant_id))];
+  }
+
   async upsertTemplates(input: {
     tenantId: string;
     templates: SyncedWhatsAppTemplate[];
@@ -128,7 +177,7 @@ export class SupabaseWhatsAppTemplateSyncRepository implements WhatsAppTemplateS
   }): Promise<void> {
     const rows = input.templates.map((template) => ({
       tenant_id: input.tenantId,
-      provider: 'whatsapp_360dialog',
+      provider: WHATSAPP_PROVIDER,
       name: template.name,
       language_code: template.languageCode,
       category: template.category,
@@ -190,6 +239,7 @@ export function extractTemplateItems(response: unknown): Record<string, unknown>
   const candidates = Array.isArray(response)
     ? response
     : getFirstArrayProperty(response, [
+        'waba_templates',
         'data',
         'templates',
         'business_templates',

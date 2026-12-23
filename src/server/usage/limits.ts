@@ -1,19 +1,9 @@
-// Fatto da Claude Code il 27 aprile 2026.
-//
-// Usage limits MVP per piano. Tracking allineato al pricing pubblico:
-// - conversazioni/mese (limite primario);
-// - vocali/mese (sub-limite, copre il costo STT/TTS).
-//
-// Comportamento:
-// - soft warning a 80% di una qualsiasi metrica → flag visibile al dashboard,
-//   nessun blocco;
-// - hard block AUTO-REPLY a 100% → Ambrogio non risponde piu' fino al rollover
-//   del mese, ma webhook inbound, opt-out, voice ingest, booking conversazionale
-//   e fallback umano restano operativi.
-//
-// Per Agency: il limite e' applicato per-tenant (un tenant Agency = 1 cliente
-// finale dell'agenzia). L'aggregazione multi-cliente e' gestita lato dashboard.
-
+/**
+ * Monthly limits of each plan: conversations first, and voice notes, which cost
+ * more. At 80% the dashboard shows a warning. At 100% automatic replies stop
+ * until the next month. Messages keep arriving, are still filed with their
+ * intent, and opt-outs and handoffs to a person keep working.
+ */
 import type { AuthSession } from '@/lib/auth/session';
 import { AppError } from '@/lib/errors/app-error';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
@@ -65,12 +55,12 @@ export type TenantUsageRow = {
 export interface UsageLimitsRepository {
   getTenantPlan(tenantId: string): Promise<UsagePlanKey | null>;
   getCurrentUsage(input: { tenantId: string; metricMonth: string }): Promise<TenantUsageRow | null>;
-  hasConversationInMonth(input: {
+  /** The first message a customer sent in a month: it is the one that counts. */
+  firstInboundMessageId(input: {
     tenantId: string;
-    customerIdentifier: string;
-    channel: 'whatsapp';
+    conversationId: string;
     metricMonth: string;
-  }): Promise<boolean>;
+  }): Promise<string | null>;
   incrementUsage(input: {
     tenantId: string;
     metricMonth: string;
@@ -170,21 +160,21 @@ export class UsageLimitsService {
     return { allowed: true };
   }
 
+  /** One customer counts once a month, however many messages they send. */
   async registerInboundConversation(input: {
     tenantId: string;
-    customerIdentifier: string;
-    channel: 'whatsapp';
+    conversationId: string;
+    messageId: string;
     now?: Date;
   }): Promise<{ counted: boolean }> {
     const metricMonth = toMetricMonth(input.now ?? new Date());
-    const alreadyCounted = await this.repository.hasConversationInMonth({
+    const firstMessageId = await this.repository.firstInboundMessageId({
       tenantId: input.tenantId,
-      customerIdentifier: input.customerIdentifier,
-      channel: input.channel,
+      conversationId: input.conversationId,
       metricMonth,
     });
 
-    if (alreadyCounted) {
+    if (firstMessageId !== input.messageId) {
       return { counted: false };
     }
 
@@ -312,31 +302,32 @@ export class SupabaseUsageLimitsRepository implements UsageLimitsRepository {
     };
   }
 
-  async hasConversationInMonth(input: {
+  async firstInboundMessageId(input: {
     tenantId: string;
-    customerIdentifier: string;
-    channel: 'whatsapp';
+    conversationId: string;
     metricMonth: string;
-  }): Promise<boolean> {
+  }): Promise<string | null> {
     const monthStart = new Date(`${input.metricMonth}T00:00:00.000Z`);
     const nextMonth = new Date(monthStart);
     nextMonth.setUTCMonth(nextMonth.getUTCMonth() + 1);
 
     const { data, error } = await this.supabase
-      .from('conversations')
+      .from('messages')
       .select('id')
       .eq('tenant_id', input.tenantId)
-      .eq('channel', input.channel)
-      .eq('customer_identifier', input.customerIdentifier)
+      .eq('conversation_id', input.conversationId)
+      .eq('direction', 'inbound')
       .gte('created_at', monthStart.toISOString())
       .lt('created_at', nextMonth.toISOString())
+      .order('created_at', { ascending: true })
+      .order('id', { ascending: true })
       .limit(1);
 
     if (error) {
-      throw toRepositoryError('Failed to count conversations in month', error);
+      throw toRepositoryError('Failed to find the first message of the month', error);
     }
 
-    return Array.isArray(data) && data.length > 0;
+    return (data?.[0]?.id as string | undefined) ?? null;
   }
 
   async incrementUsage(input: {

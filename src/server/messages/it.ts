@@ -17,14 +17,20 @@ export const italianMessages: CustomerMessages = {
       "Certo, posso aiutarti a spostare l'appuntamento. Mandami giorno e orario attuali, poi la nuova fascia che preferisci.",
     cancellation:
       "Va bene, posso aiutarti ad annullare. Mandami nome, giorno e orario dell'appuntamento da cancellare.",
-    pricing:
-      'Ti aiuto volentieri. Dimmi quale servizio ti interessa e ti rispondo con prezzo, durata e disponibilità.',
-    openingHours:
-      'Ti aiuto subito. Dimmi per quale giorno vuoi verificare gli orari o se preferisci prenotare direttamente.',
+    pricing: 'Non ho questo prezzo qui. Chiedimi di parlare con il team e passo la richiesta.',
+    openingHours: 'Non ho gli orari qui. Chiedimi di parlare con il team e passo la richiesta.',
     handoff:
       'Ho capito. Segno la richiesta per una persona del team e preparo il contesto della conversazione.',
     other:
       'Grazie per il messaggio. Dimmi pure se vuoi prenotare, modificare un appuntamento o parlare con il team.',
+  },
+  facts: {
+    free: 'gratis',
+    price: (service, price, minutes) =>
+      `${service}: ${price}, dura ${minutes} minuti. Per prenotare scrivimi il servizio e il giorno.`,
+    priceList: (prices) => `Ecco i prezzi:\n\n${prices}`,
+    openingHours: (days) => `Siamo aperti:\n\n${days}`,
+    dayRange: (from, to) => `${from}–${to}`,
   },
   booking: {
     appointment: 'appuntamento',

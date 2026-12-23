@@ -2,8 +2,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AppError } from '@/lib/errors/app-error';
 
-// Mock il client admin Supabase: il SupabaseTenantMediaStorage lo costruisce in
-// modo eager, quindi forniamo un fake con la sola superficie storage.from().upload().
 const uploadMock = vi.fn();
 const fromMock = vi.fn(() => ({ upload: uploadMock }));
 const adminClientMock = {
@@ -16,7 +14,7 @@ vi.mock('@/lib/supabase/admin', () => ({
   createSupabaseAdminClient: vi.fn(() => adminClientMock),
 }));
 
-// Importazione differita: deve avvenire DOPO vi.mock per essere intercettata.
+// Imported after vi.mock, or the real client would be created.
 const { SupabaseTenantMediaStorage, createTenantMediaStorage } =
   await import('@/server/storage/media-storage');
 
@@ -27,12 +25,10 @@ describe('SupabaseTenantMediaStorage.storeVoiceMedia', () => {
   });
 
   it('uploads bytes to a deterministic path and returns bucket + supabase URI', async () => {
-    // Arrange
     uploadMock.mockResolvedValueOnce({ error: null });
     const storage = new SupabaseTenantMediaStorage('test-bucket');
     const bytes = new Uint8Array([0x4f, 0x67, 0x67, 0x53]); // 'OggS' magic header
 
-    // Act
     const result = await storage.storeVoiceMedia({
       tenantId: 'tenant_1',
       messageId: 'message_42',
@@ -41,7 +37,6 @@ describe('SupabaseTenantMediaStorage.storeVoiceMedia', () => {
       contentType: 'audio/ogg',
     });
 
-    // Assert — il bucket e l'URI rispecchiano l'estensione derivata dal mime type
     expect(result).toEqual({
       bucket: 'test-bucket',
       path: 'tenant_1/whatsapp/voice/message_42/media_abc.ogg',
@@ -56,11 +51,9 @@ describe('SupabaseTenantMediaStorage.storeVoiceMedia', () => {
   });
 
   it('sanitizes path segments with non-alphanumeric chars to prevent traversal', async () => {
-    // Arrange — input contiene slash/dot-dot e caratteri illegali
     uploadMock.mockResolvedValueOnce({ error: null });
     const storage = new SupabaseTenantMediaStorage('safe-bucket');
 
-    // Act
     const result = await storage.storeVoiceMedia({
       tenantId: '../tenant/x',
       messageId: 'msg/with/slash',
@@ -69,7 +62,6 @@ describe('SupabaseTenantMediaStorage.storeVoiceMedia', () => {
       contentType: 'audio/mpeg',
     });
 
-    // Assert — tutti i caratteri non sicuri diventano `_`
     expect(result.path).toBe('.._tenant_x/whatsapp/voice/msg_with_slash/media_id_9.mp3');
     expect(result.uri).toBe(
       'supabase://safe-bucket/.._tenant_x/whatsapp/voice/msg_with_slash/media_id_9.mp3',
@@ -77,11 +69,9 @@ describe('SupabaseTenantMediaStorage.storeVoiceMedia', () => {
   });
 
   it('selects the correct file extension based on the content type', async () => {
-    // Arrange
     uploadMock.mockResolvedValue({ error: null });
     const storage = new SupabaseTenantMediaStorage('bucket');
 
-    // Act + Assert — coverage delle varianti supportate da extensionForMimeType
     const cases: Array<{ contentType: string; expectedExt: string }> = [
       { contentType: 'audio/ogg', expectedExt: 'ogg' },
       { contentType: 'audio/mpeg', expectedExt: 'mp3' },
@@ -105,11 +95,9 @@ describe('SupabaseTenantMediaStorage.storeVoiceMedia', () => {
   });
 
   it('handles content types with charset parameter (audio/ogg; codecs=opus)', async () => {
-    // Arrange
     uploadMock.mockResolvedValueOnce({ error: null });
     const storage = new SupabaseTenantMediaStorage('bucket');
 
-    // Act
     const result = await storage.storeVoiceMedia({
       tenantId: 't',
       messageId: 'm',
@@ -118,18 +106,15 @@ describe('SupabaseTenantMediaStorage.storeVoiceMedia', () => {
       contentType: 'audio/ogg; codecs=opus',
     });
 
-    // Assert — il parametro dopo `;` viene scartato dall'helper
     expect(result.path).toBe('t/whatsapp/voice/m/x.ogg');
   });
 
   it('throws AppError(upstream_error) when the upload fails', async () => {
-    // Arrange
     uploadMock.mockResolvedValueOnce({
       error: { message: 'storage quota exceeded', name: 'StorageError' },
     });
     const storage = new SupabaseTenantMediaStorage('bucket');
 
-    // Act + Assert
     let caught: unknown;
     try {
       await storage.storeVoiceMedia({
@@ -150,11 +135,9 @@ describe('SupabaseTenantMediaStorage.storeVoiceMedia', () => {
   });
 
   it('uses the default bucket from env when none is provided to the constructor', async () => {
-    // Arrange — costruttore senza argomenti deve cadere sul default env
     uploadMock.mockResolvedValueOnce({ error: null });
     const storage = new SupabaseTenantMediaStorage();
 
-    // Act
     const result = await storage.storeVoiceMedia({
       tenantId: 't',
       messageId: 'm',
@@ -163,20 +146,90 @@ describe('SupabaseTenantMediaStorage.storeVoiceMedia', () => {
       contentType: 'audio/ogg',
     });
 
-    // Assert — il bucket del risultato deve essere stringa non vuota e
-    // la chiamata a `from` deve usare lo stesso valore del bucket del result.
     expect(typeof result.bucket).toBe('string');
     expect(result.bucket.length).toBeGreaterThan(0);
     expect(fromMock).toHaveBeenCalledWith(result.bucket);
   });
 });
 
+/** Storage as Supabase shows it: a folder is an entry with no id, gone with its last file. */
+function fakeBucket(paths: string[]) {
+  const files = new Set(paths);
+  const bucket = {
+    async list(folder: string, { limit }: { limit: number }) {
+      const names = new Map<string, string | null>();
+
+      for (const path of files) {
+        if (path.startsWith(`${folder}/`)) {
+          const [name = '', ...rest] = path.slice(folder.length + 1).split('/');
+          names.set(name, rest.length > 0 ? null : path);
+        }
+      }
+
+      return { data: [...names].map(([name, id]) => ({ name, id })).slice(0, limit), error: null };
+    },
+    async remove(targets: string[]) {
+      return { data: targets.filter((path) => files.delete(path)), error: null };
+    },
+  };
+
+  return {
+    files,
+    storage: new SupabaseTenantMediaStorage('bucket', {
+      storage: { from: () => bucket },
+    } as never),
+  };
+}
+
+describe('SupabaseTenantMediaStorage erasure', () => {
+  const recordings = [
+    'tenant_1/whatsapp/voice/message_1/a.ogg',
+    'tenant_1/whatsapp/voice/message_1/b.ogg',
+    'tenant_1/whatsapp/voice/message_10/c.ogg',
+    'tenant_2/whatsapp/voice/message_1/d.ogg',
+  ];
+
+  it('erases one voice message and nothing next to it', async () => {
+    const { storage, files } = fakeBucket(recordings);
+    await storage.eraseVoiceMessage({ tenantId: 'tenant_1', messageId: 'message_1' });
+
+    expect([...files]).toEqual(recordings.slice(2));
+  });
+
+  it('erases everything a business stored, and only that', async () => {
+    const { storage, files } = fakeBucket(recordings);
+    await storage.eraseTenant('tenant_1');
+
+    expect([...files]).toEqual(recordings.slice(3));
+  });
+
+  it('goes on past the first 1,000 recordings', async () => {
+    const { storage, files } = fakeBucket(
+      Array.from({ length: 2_300 }, (_, index) => `tenant_1/whatsapp/voice/m${index}/a.ogg`),
+    );
+    await storage.eraseTenant('tenant_1');
+
+    expect(files.size).toBe(0);
+  });
+
+  it('fails when storage says yes and removes nothing', async () => {
+    const storage = new SupabaseTenantMediaStorage('bucket', {
+      storage: {
+        from: () => ({
+          list: async () => ({ data: [{ name: 'a.ogg', id: 'file' }], error: null }),
+          remove: async () => ({ data: [], error: null }),
+        }),
+      },
+    } as never);
+
+    await expect(storage.eraseTenant('tenant_1')).rejects.toThrow('Failed to erase stored media');
+  });
+});
+
 describe('createTenantMediaStorage', () => {
   it('returns a TenantMediaStorage instance backed by the Supabase implementation', () => {
-    // Act
     const storage = createTenantMediaStorage();
 
-    // Assert — la factory deve produrre l'implementazione Supabase
     expect(storage).toBeInstanceOf(SupabaseTenantMediaStorage);
   });
 });

@@ -22,9 +22,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   }, request);
 }
 
-/**
- * Vercel Cron invoca i job in `GET` e non può inviare header custom.
- */
+/** Vercel Cron calls jobs with GET. */
 export async function GET(request: NextRequest): Promise<NextResponse> {
   return POST(request);
 }

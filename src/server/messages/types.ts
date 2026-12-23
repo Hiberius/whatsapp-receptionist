@@ -14,6 +14,14 @@ export type CustomerMessages = {
     handoff: string;
     other: string;
   };
+  /** Answers taken from the settings of the business. */
+  facts: {
+    free: string;
+    price(service: string, price: string, minutes: number): string;
+    priceList(prices: string): string;
+    openingHours(days: string): string;
+    dayRange(from: string, to: string): string;
+  };
   booking: {
     appointment: string;
     customerPlaceholder: string;

@@ -43,10 +43,7 @@ async function readOptionalJson(request: NextRequest): Promise<unknown> {
   }
 }
 
-/**
- * Vercel Cron invoca i job in `GET` e non può inviare header custom: senza
- * questo handler lo scheduler riceveva 405 e il job non girava mai.
- */
+/** Vercel Cron calls jobs with GET. */
 export async function GET(request: NextRequest): Promise<NextResponse> {
   return POST(request);
 }

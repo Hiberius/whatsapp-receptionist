@@ -16,11 +16,8 @@ const RetentionBodySchema = z
   .strict();
 
 /**
- * Applica la retention dichiarata nella privacy policy.
- *
- * `dryRun` esiste perché la prima esecuzione su dati reali è irreversibile:
- * conviene poter osservare quante righe verrebbero cancellate prima di
- * cancellarle davvero.
+ * Deletes what the privacy policy says is no longer kept. There is no way back:
+ * the first time, call it with `dryRun` and read the numbers.
  */
 export async function POST(request: NextRequest): Promise<NextResponse> {
   return jsonHandler(async () => {
@@ -36,9 +33,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   }, request);
 }
 
-/**
- * Vercel Cron invoca i job in `GET` e non può inviare header custom.
- */
+/** Vercel Cron calls jobs with GET. */
 export async function GET(request: NextRequest): Promise<NextResponse> {
   return POST(request);
 }

@@ -9,81 +9,92 @@ import {
   RETENTION_POLICY,
   type RetentionRepository,
 } from '@/server/gdpr/data-retention';
+import type { VoiceMessageRef } from '@/server/storage/media-storage';
 
 const NOW = new Date('2026-07-27T12:00:00.000Z');
 const PROJECT_ROOT = fileURLToPath(new URL('../../..', import.meta.url));
 
-interface Call {
-  table: string;
-  column: string;
-  cutoff: Date;
-  limit: number;
-  dryRun: boolean;
-}
+type Deletion = Parameters<RetentionRepository['deleteOlderThan']>[0];
 
-function recordingRepository(deleted = 0): RetentionRepository & { calls: Call[] } {
-  const calls: Call[] = [];
-  return {
-    calls,
+function setUp(options: { deleted?: number; recordings?: VoiceMessageRef[] } = {}) {
+  const deletions: Deletion[] = [];
+  const steps: string[] = [];
+  const repository: RetentionRepository = {
     async deleteOlderThan(input) {
-      calls.push(input);
-      return deleted;
+      deletions.push(input);
+      steps.push(`delete ${input.table}`);
+      return options.deleted ?? 0;
     },
+    async listExpiredRecordings() {
+      return options.recordings ?? [];
+    },
+    async markRecordingErased({ messageId }) {
+      steps.push(`unlink ${messageId}`);
+    },
+  };
+  const media = {
+    async eraseVoiceMessage({ messageId }: VoiceMessageRef) {
+      steps.push(`erase ${messageId}`);
+    },
+  };
+
+  return {
+    deletions,
+    steps,
+    service: new DataRetentionService(repository, media, () => NOW),
+    cutoffOf: (table: Deletion['table']) =>
+      deletions.find((deletion) => deletion.table === table)?.cutoff.toISOString(),
   };
 }
 
-function makeService(repository: RetentionRepository): DataRetentionService {
-  return new DataRetentionService(repository, () => NOW);
-}
-
 describe('DataRetentionService', () => {
-  it('cancella i messaggi prima delle conversazioni', async () => {
-    // La cascata sulle conversazioni porterebbe via messaggi non ancora
-    // contati, e il totale riportato dal job sarebbe falso.
-    const repository = recordingRepository();
-    await makeService(repository).sweep();
+  it('keeps conversations for 24 months, voice for 90 days and logs for 12 months', async () => {
+    const { service, cutoffOf } = setUp();
+    await service.sweep();
 
-    const tables = repository.calls.map((call) => call.table);
-    expect(tables.indexOf('messages')).toBeLessThan(tables.indexOf('conversations'));
+    expect(cutoffOf('messages')).toBe('2024-07-27T12:00:00.000Z');
+    expect(cutoffOf('conversations')).toBe('2024-07-27T12:00:00.000Z');
+    expect(cutoffOf('whatsapp_voice_jobs')).toBe('2026-04-28T12:00:00.000Z');
+    expect(cutoffOf('webhook_events')).toBe('2025-07-27T12:00:00.000Z');
   });
 
-  it('applica 24 mesi alle conversazioni, come dichiarato nella privacy policy', async () => {
-    const repository = recordingRepository();
-    await makeService(repository).sweep();
+  it('erases the audio files before the rows that point to them', async () => {
+    const { service, steps } = setUp({
+      recordings: [{ tenantId: 'tenant_1', messageId: 'voice_1' }],
+    });
+    const result = await service.sweep();
 
-    const conversations = repository.calls.find((call) => call.table === 'conversations');
-    expect(conversations?.cutoff.toISOString()).toBe('2024-07-27T12:00:00.000Z');
+    expect(result.deleted.recordings).toBe(1);
+    expect(steps.slice(0, 2)).toEqual(['erase voice_1', 'unlink voice_1']);
+    expect(steps.indexOf('erase voice_1')).toBeLessThan(
+      steps.indexOf('delete whatsapp_voice_jobs'),
+    );
   });
 
-  it('applica 90 giorni ai dati vocali', async () => {
-    const repository = recordingRepository();
-    await makeService(repository).sweep();
+  it('counts messages before their conversations take them along', async () => {
+    const { service, steps } = setUp();
+    await service.sweep();
 
-    const voice = repository.calls.find((call) => call.table === 'whatsapp_voice_jobs');
-    expect(voice?.cutoff.toISOString()).toBe('2026-04-28T12:00:00.000Z');
+    expect(steps.indexOf('delete messages')).toBeLessThan(steps.indexOf('delete conversations'));
   });
 
-  it('applica 12 mesi ai log tecnici', async () => {
-    const repository = recordingRepository();
-    await makeService(repository).sweep();
-
-    const webhooks = repository.calls.find((call) => call.table === 'webhook_events');
-    expect(webhooks?.cutoff.toISOString()).toBe('2025-07-27T12:00:00.000Z');
-  });
-
-  it('in simulazione non chiede alcuna cancellazione reale', async () => {
-    const repository = recordingRepository();
-    const result = await makeService(repository).sweep({ dryRun: true });
+  it('erases nothing in a dry run', async () => {
+    const { service, steps, deletions } = setUp({
+      recordings: [{ tenantId: 'tenant_1', messageId: 'voice_1' }],
+    });
+    const result = await service.sweep({ dryRun: true });
 
     expect(result.dryRun).toBe(true);
-    expect(repository.calls.every((call) => call.dryRun)).toBe(true);
+    expect(result.deleted.recordings).toBe(1);
+    expect(steps.filter((step) => !step.startsWith('delete'))).toEqual([]);
+    expect(deletions.every((deletion) => deletion.dryRun)).toBe(true);
   });
 
-  it('riporta il conteggio per tabella', async () => {
-    const repository = recordingRepository(7);
-    const result = await makeService(repository).sweep();
+  it('reports what it deleted, table by table', async () => {
+    const result = await setUp({ deleted: 7 }).service.sweep();
 
     expect(result.deleted).toEqual({
+      recordings: 0,
       messages: 7,
       conversations: 7,
       voiceJobs: 7,
@@ -92,20 +103,15 @@ describe('DataRetentionService', () => {
     });
   });
 
-  it('propaga il limite di batch a ogni tabella', async () => {
-    const repository = recordingRepository();
-    await makeService(repository).sweep({ limit: 250 });
+  it('applies the limit to every table', async () => {
+    const { service, deletions } = setUp();
+    await service.sweep({ limit: 250 });
 
-    expect(repository.calls.every((call) => call.limit === 250)).toBe(true);
+    expect(deletions.every((deletion) => deletion.limit === 250)).toBe(true);
   });
 
-  /**
-   * Questo test non verifica il codice: verifica che il codice e la promessa
-   * pubblica non divergano. Se qualcuno cambia la privacy policy senza toccare
-   * il job — o viceversa — la retention smette di corrispondere a ciò che i
-   * clienti hanno letto, ed è un problema di conformità, non di software.
-   */
-  it('le soglie corrispondono a quelle dichiarate nella privacy policy pubblica', async () => {
+  /** The page is what customers agreed to: the job has to do what it says. */
+  it('matches the periods published in the privacy policy', async () => {
     const policyPage = await readFile(join(PROJECT_ROOT, 'src/app/legal/privacy/page.tsx'), 'utf8');
 
     expect(policyPage).toContain(`Conversazioni: ${RETENTION_POLICY.conversationsMonths} mesi`);

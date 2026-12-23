@@ -1,51 +1,30 @@
 import { z } from 'zod';
 import { type NextRequest, type NextResponse } from 'next/server';
 
+import { readJsonBody } from '@/lib/api/body';
 import { jsonHandler } from '@/lib/api/json';
-import { AppError } from '@/lib/errors/app-error';
 import { assertInternalJobAuth } from '@/lib/security/internal-job-auth';
 import { createWhatsAppTemplateSyncService } from '@/server/whatsapp/template-sync';
 
 export const runtime = 'nodejs';
 
+/** Without a business id, which is how the cron calls it, every business is synced. */
 const SyncTemplatesBodySchema = z.object({
-  tenantId: z.string().uuid(),
+  tenantId: z.string().uuid().optional(),
 });
 
 export async function POST(request: NextRequest): Promise<NextResponse> {
   return jsonHandler(async () => {
     assertInternalJobAuth(request.headers);
 
-    const body = SyncTemplatesBodySchema.parse(await readOptionalJson(request));
+    const { tenantId } = SyncTemplatesBodySchema.parse(await readJsonBody(request));
     const service = createWhatsAppTemplateSyncService();
 
-    return service.syncTenantTemplates({
-      tenantId: body.tenantId,
-    });
+    return tenantId ? service.syncTenantTemplates({ tenantId }) : service.syncAllTenants();
   }, request);
 }
 
-async function readOptionalJson(request: NextRequest): Promise<unknown> {
-  const rawBody = await request.text();
-
-  if (!rawBody.trim()) {
-    return {};
-  }
-
-  try {
-    return JSON.parse(rawBody);
-  } catch (error) {
-    throw new AppError('bad_request', 'Invalid JSON body', {
-      cause: error,
-      expose: true,
-    });
-  }
-}
-
-/**
- * Vercel Cron invoca i job in `GET` e non può inviare header custom: senza
- * questo handler lo scheduler riceveva 405 e il job non girava mai.
- */
+/** Vercel Cron calls jobs with GET. */
 export async function GET(request: NextRequest): Promise<NextResponse> {
   return POST(request);
 }

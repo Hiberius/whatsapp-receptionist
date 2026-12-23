@@ -1,20 +1,11 @@
-// Fatto da Claude Code l'8 maggio 2026.
-//
-// GDPR Art. 15 — Diritto di accesso ai dati.
-//
-// Due livelli:
-//   1. Tenant-level: l'azienda esporta TUTTI i propri dati (21 tabelle).
-//   2. Customer-level: l'azienda esporta i dati di uno specifico cliente
-//      finale identificato dal numero E.164.
-//
-// Pattern allineato a conversations/inbox.ts:
-//   - service iniettato con repository;
-//   - repository wrappa Supabase service-role;
-//   - factory `createGdprService()` istanzia la repository reale.
-
+/**
+ * GDPR art. 15, right of access: everything a business has stored, or
+ * everything it has stored about one of its customers.
+ */
 import type { AuthSession } from '@/lib/auth/session';
 import { AppError } from '@/lib/errors/app-error';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
+import { readAll } from '@/lib/supabase/read-all';
 
 export type GdprActor = {
   userId: string;
@@ -59,10 +50,7 @@ export type CustomerExportPayload = {
   totalRows: number;
 };
 
-/**
- * Tabelle scoped per tenant_id che vanno incluse nell'export Art. 15.
- * Ordine fisso per output deterministico.
- */
+/** Every table that holds data of a business. A test compares it with the schema. */
 export const TENANT_SCOPED_TABLES: readonly string[] = [
   'tenants',
   'users',
@@ -123,10 +111,9 @@ export class GdprExportService {
     const generatedAt = (input.now ?? new Date()).toISOString();
     const tableResults = await Promise.all(
       TENANT_SCOPED_TABLES.map(async (table) => {
-        const rows = await this.repository.fetchTenantTable({
-          tenantId: input.session.tenantId,
-          table,
-        });
+        const rows = (
+          await this.repository.fetchTenantTable({ tenantId: input.session.tenantId, table })
+        ).map(withoutCredentials);
 
         return {
           table,
@@ -238,92 +225,86 @@ export class GdprExportService {
   }
 }
 
+type Row = Record<string, unknown>;
+
+type CustomerRef = { tenantId: string; customerPhone: string };
+
 export class SupabaseGdprExportRepository implements GdprExportRepository {
   private readonly supabase = createSupabaseAdminClient();
 
-  async fetchTenantTable(input: {
-    tenantId: string;
-    table: string;
-  }): Promise<Array<Record<string, unknown>>> {
-    const filterColumn = input.table === 'tenants' ? 'id' : 'tenant_id';
-    const { data, error } = await this.supabase
-      .from(input.table)
-      .select('*')
-      .eq(filterColumn, input.tenantId);
-
-    if (error) {
-      throw toRepositoryError(`Failed to read ${input.table} for export`, error);
-    }
-
-    return (data ?? []) as Array<Record<string, unknown>>;
+  async fetchTenantTable(input: { tenantId: string; table: string }): Promise<Row[]> {
+    return readAll<Row>(
+      (from, to) =>
+        this.supabase
+          .from(input.table)
+          .select('*')
+          .eq(input.table === 'tenants' ? 'id' : 'tenant_id', input.tenantId)
+          .order('id')
+          .range(from, to),
+      (cause) => toRepositoryError(`Failed to read ${input.table} for export`, cause),
+    );
   }
 
-  async fetchCustomerConversations(input: {
-    tenantId: string;
-    customerPhone: string;
-  }): Promise<Array<Record<string, unknown>>> {
-    const { data, error } = await this.supabase
-      .from('conversations')
-      .select('*')
-      .eq('tenant_id', input.tenantId)
-      .eq('customer_identifier', input.customerPhone);
-
-    if (error) {
-      throw toRepositoryError('Failed to read conversations for customer export', error);
-    }
-
-    return (data ?? []) as Array<Record<string, unknown>>;
+  async fetchCustomerConversations(input: CustomerRef): Promise<Row[]> {
+    return readAll<Row>(
+      (from, to) =>
+        this.supabase
+          .from('conversations')
+          .select('*')
+          .eq('tenant_id', input.tenantId)
+          .eq('customer_identifier', input.customerPhone)
+          .order('id')
+          .range(from, to),
+      (cause) => toRepositoryError('Failed to read conversations for customer export', cause),
+    );
   }
 
   async fetchCustomerMessages(input: {
     tenantId: string;
     conversationIds: string[];
-  }): Promise<Array<Record<string, unknown>>> {
-    const { data, error } = await this.supabase
-      .from('messages')
-      .select('*')
-      .eq('tenant_id', input.tenantId)
-      .in('conversation_id', input.conversationIds);
-
-    if (error) {
-      throw toRepositoryError('Failed to read messages for customer export', error);
-    }
-
-    return (data ?? []) as Array<Record<string, unknown>>;
+  }): Promise<Row[]> {
+    return readAll<Row>(
+      (from, to) =>
+        this.supabase
+          .from('messages')
+          .select('*')
+          .eq('tenant_id', input.tenantId)
+          .in('conversation_id', input.conversationIds)
+          .order('created_at')
+          .order('id')
+          .range(from, to),
+      (cause) => toRepositoryError('Failed to read messages for customer export', cause),
+    );
   }
 
-  async fetchCustomerAppointments(input: {
-    tenantId: string;
-    customerPhone: string;
-  }): Promise<Array<Record<string, unknown>>> {
-    const { data, error } = await this.supabase
-      .from('appointments')
-      .select('*')
-      .eq('tenant_id', input.tenantId)
-      .or(`customer_identifier.eq.${input.customerPhone},customer_phone.eq.${input.customerPhone}`);
-
-    if (error) {
-      throw toRepositoryError('Failed to read appointments for customer export', error);
-    }
-
-    return (data ?? []) as Array<Record<string, unknown>>;
+  async fetchCustomerAppointments(input: CustomerRef): Promise<Row[]> {
+    return readAll<Row>(
+      (from, to) =>
+        this.supabase
+          .from('appointments')
+          .select('*')
+          .eq('tenant_id', input.tenantId)
+          .or(
+            `customer_identifier.eq.${input.customerPhone},customer_phone.eq.${input.customerPhone}`,
+          )
+          .order('id')
+          .range(from, to),
+      (cause) => toRepositoryError('Failed to read appointments for customer export', cause),
+    );
   }
 
-  async fetchCustomerOptOuts(input: {
-    tenantId: string;
-    customerPhone: string;
-  }): Promise<Array<Record<string, unknown>>> {
-    const { data, error } = await this.supabase
-      .from('opt_outs')
-      .select('*')
-      .eq('tenant_id', input.tenantId)
-      .eq('customer_identifier', input.customerPhone);
-
-    if (error) {
-      throw toRepositoryError('Failed to read opt-outs for customer export', error);
-    }
-
-    return (data ?? []) as Array<Record<string, unknown>>;
+  async fetchCustomerOptOuts(input: CustomerRef): Promise<Row[]> {
+    return readAll<Row>(
+      (from, to) =>
+        this.supabase
+          .from('opt_outs')
+          .select('*')
+          .eq('tenant_id', input.tenantId)
+          .eq('customer_identifier', input.customerPhone)
+          .order('id')
+          .range(from, to),
+      (cause) => toRepositoryError('Failed to read opt-outs for customer export', cause),
+    );
   }
 
   async recordAuditLog(input: AuditLogInput): Promise<void> {
@@ -348,10 +329,14 @@ export function createGdprExportService(): GdprExportService {
   return new GdprExportService(new SupabaseGdprExportRepository());
 }
 
-/**
- * Normalizza un numero E.164. Accetta input con prefisso `+`, spazi o
- * separatori; torna la versione cifre-only attesa dal DB.
- */
+/** API keys and calendar tokens open other systems: they are not personal data. */
+function withoutCredentials(row: Row): Row {
+  const { credentials: _credentials, ...rest } = row;
+
+  return rest;
+}
+
+/** Digits only, as the database stores it: accepts `+`, spaces and separators. */
 export function normalizeCustomerPhone(value: string): string {
   const normalized = value.replace(/\D/g, '');
 

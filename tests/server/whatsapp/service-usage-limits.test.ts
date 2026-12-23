@@ -110,8 +110,8 @@ describe('WhatsAppWebhookService.processPayload (usageLimits hook)', () => {
     // Assert
     expect(usageLimits.registerInboundConversation).toHaveBeenCalledWith({
       tenantId: 'tenant_1',
-      customerIdentifier: '393331112233',
-      channel: 'whatsapp',
+      conversationId: 'conv:tenant_1:393331112233',
+      messageId: 'msg_message:wamid.usage',
       now: expect.any(Date),
     });
   });

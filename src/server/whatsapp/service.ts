@@ -219,13 +219,11 @@ export class WhatsAppWebhookService {
         messagesDelta: 1,
       });
 
-      // Fatto da Claude Code 2026-04-27: una conversation/mese conta una sola
-      // volta verso il limite del piano, anche se il cliente scrive piu' volte.
-      if (this.usageLimits) {
+      if (this.usageLimits && inserted.messageId) {
         await this.usageLimits.registerInboundConversation({
           tenantId,
-          customerIdentifier: event.message.from,
-          channel: 'whatsapp',
+          conversationId: conversation.conversationId,
+          messageId: inserted.messageId,
           now: event.occurredAt,
         });
       }
@@ -359,7 +357,6 @@ export class WhatsAppWebhookService {
 
 export function createWhatsAppWebhookService(): WhatsAppWebhookService {
   const repository = new SupabaseWhatsAppWebhookRepository();
-  // Fatto da Claude Code 2026-04-27: aggancio dei limiti usage all'auto-reply.
   const usageLimits = createUsageLimitsService();
 
   return new WhatsAppWebhookService(repository, {

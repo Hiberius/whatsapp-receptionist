@@ -19,6 +19,7 @@ import {
   type IntentClassifier,
 } from '@/server/ai/intent-router';
 import { FallbackIntentClassifier, LlmIntentClassifier } from '@/server/ai/llm-intent-classifier';
+import { answerFromBusinessFacts } from '@/server/ai/business-answers';
 import { fallbackReplyFor, withDisclosure } from '@/server/messages';
 
 export type ReplyOrchestratorInput = {
@@ -72,10 +73,7 @@ export class ReplyOrchestrator {
     provideDirectReply: DirectReplyProvider = async () => null,
   ): Promise<ReplyPlan> {
     const language = detectLanguage(input.text) ?? languageFromLocale(input.locale);
-    const [classification, context] = await Promise.all([
-      this.classify(input),
-      this.loadContextSafely(input),
-    ]);
+    const classification = await this.classify(input);
     const direct = await provideDirectReply(classification);
 
     if (direct) {
@@ -92,9 +90,10 @@ export class ReplyOrchestrator {
       };
     }
 
+    const context = await this.loadContextSafely(input);
     const reply =
       (await this.generateReply(input, classification, context)) ??
-      ruleBasedReply(classification, language, context);
+      ruleBasedReply(input, classification, language, context);
 
     return {
       ...reply,
@@ -134,7 +133,7 @@ export class ReplyOrchestrator {
       );
       const language = detectLanguage(input.text) ?? languageFromLocale(input.locale);
 
-      return ruleBasedReply(classification, language, context, 'domain_reply_failed');
+      return ruleBasedReply(input, classification, language, context, 'domain_reply_failed');
     }
   }
 
@@ -176,14 +175,26 @@ export function createReplyOrchestrator(): ReplyOrchestrator {
 }
 
 function ruleBasedReply(
+  input: ReplyOrchestratorInput,
   classification: IntentClassification,
   language: SupportedLanguage,
   context: AiRuntimeContext | null,
   fallbackReason?: string,
 ): DomainReplyResult {
+  const { intent } = classification;
+  const fromSettings = context?.business
+    ? answerFromBusinessFacts({
+        intent,
+        text: input.text,
+        language,
+        locale: input.locale,
+        business: context.business,
+      })
+    : null;
+
   return {
     shouldReply: true,
-    replyText: fallbackReplyFor(classification.intent, language),
+    replyText: fromSettings ?? fallbackReplyFor(intent, language),
     metadata: {
       aiEngine: {
         provider: 'rule_based',

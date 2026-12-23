@@ -15,11 +15,20 @@ export const englishMessages: CustomerMessages = {
     reschedule:
       'No problem, we can move it. Tell me the current day and time, and when you would like to come instead.',
     cancellation: 'I can cancel that for you. Send me the name, day and time of the appointment.',
-    pricing: 'Which service are you asking about? I will check the price and how long it takes.',
-    openingHours: 'Which day would you like to come? I will check when we are open.',
+    pricing: 'I do not have that price here. Ask to talk to the team and I will pass it on.',
+    openingHours:
+      'I do not have the opening hours here. Ask to talk to the team and I will pass it on.',
     handoff: 'Got it. I am passing this to someone on the team, with the conversation so far.',
     other:
       'Thanks for your message. Would you like to book, change an appointment, or talk to the team?',
+  },
+  facts: {
+    free: 'free',
+    price: (service, price, minutes) =>
+      `${service} is ${price} and takes ${minutes} minutes. To book it, tell me the service and the day.`,
+    priceList: (prices) => `Here are our prices:\n\n${prices}`,
+    openingHours: (days) => `We are open:\n\n${days}`,
+    dayRange: (from, to) => `${from} to ${to}`,
   },
   booking: {
     appointment: 'appointment',

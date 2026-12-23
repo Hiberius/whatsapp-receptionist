@@ -1,6 +1,7 @@
 import { AppError } from '@/lib/errors/app-error';
 import { env } from '@/lib/env';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
+import { SUPABASE_PAGE_SIZE } from '@/lib/supabase/read-all';
 import { extensionForMimeType } from '@/server/whatsapp/media';
 
 export type StoreVoiceMediaInput = {
@@ -21,19 +22,25 @@ export interface TenantMediaStorage {
   storeVoiceMedia(input: StoreVoiceMediaInput): Promise<StoredVoiceMedia>;
 }
 
-export class SupabaseTenantMediaStorage implements TenantMediaStorage {
-  private readonly supabase = createSupabaseAdminClient();
+export type VoiceMessageRef = { tenantId: string; messageId: string };
 
-  constructor(private readonly bucket = env.SUPABASE_MEDIA_BUCKET) {}
+/** Deleting a database row leaves its file in storage: the two go separately. */
+export interface MediaEraser {
+  eraseVoiceMessage(message: VoiceMessageRef): Promise<void>;
+  eraseTenant(tenantId: string): Promise<void>;
+}
+
+type StorageClient = Pick<ReturnType<typeof createSupabaseAdminClient>, 'storage'>;
+
+export class SupabaseTenantMediaStorage implements TenantMediaStorage, MediaEraser {
+  constructor(
+    private readonly bucket = env.SUPABASE_MEDIA_BUCKET,
+    private readonly supabase: StorageClient = createSupabaseAdminClient(),
+  ) {}
 
   async storeVoiceMedia(input: StoreVoiceMediaInput): Promise<StoredVoiceMedia> {
-    const path = [
-      safePathSegment(input.tenantId),
-      'whatsapp',
-      'voice',
-      safePathSegment(input.messageId),
-      `${safePathSegment(input.mediaId)}.${extensionForMimeType(input.contentType)}`,
-    ].join('/');
+    const fileName = `${safePathSegment(input.mediaId)}.${extensionForMimeType(input.contentType)}`;
+    const path = `${voiceMessageFolder(input)}/${fileName}`;
 
     const { error } = await this.supabase.storage.from(this.bucket).upload(path, input.bytes, {
       contentType: input.contentType,
@@ -53,10 +60,59 @@ export class SupabaseTenantMediaStorage implements TenantMediaStorage {
       uri: `supabase://${this.bucket}/${path}`,
     };
   }
+
+  async eraseVoiceMessage(message: VoiceMessageRef): Promise<void> {
+    await this.eraseFolder(voiceMessageFolder(message));
+  }
+
+  async eraseTenant(tenantId: string): Promise<void> {
+    await this.eraseFolder(safePathSegment(tenantId));
+  }
+
+  private async eraseFolder(folder: string): Promise<void> {
+    const bucket = this.supabase.storage.from(this.bucket);
+
+    for (;;) {
+      const { data, error } = await bucket.list(folder, { limit: SUPABASE_PAGE_SIZE });
+
+      if (error) {
+        throw eraseError(error);
+      }
+
+      // Storage has no real folders: a folder is an entry without an id, and it
+      // disappears when its last file does.
+      const files = data.filter((entry) => entry.id !== null);
+      const folders = data.filter((entry) => entry.id === null);
+
+      for (const child of folders) {
+        await this.eraseFolder(`${folder}/${child.name}`);
+      }
+
+      if (files.length > 0) {
+        const removed = await bucket.remove(files.map((file) => `${folder}/${file.name}`));
+
+        if (removed.error || removed.data.length === 0) {
+          throw eraseError(removed.error ?? `Nothing was removed from ${folder}`);
+        }
+      }
+
+      if (data.length < SUPABASE_PAGE_SIZE) {
+        return;
+      }
+    }
+  }
 }
 
-export function createTenantMediaStorage(): TenantMediaStorage {
+export function createTenantMediaStorage(): SupabaseTenantMediaStorage {
   return new SupabaseTenantMediaStorage();
+}
+
+function voiceMessageFolder({ tenantId, messageId }: VoiceMessageRef): string {
+  return `${safePathSegment(tenantId)}/whatsapp/voice/${safePathSegment(messageId)}`;
+}
+
+function eraseError(cause: unknown): AppError {
+  return new AppError('upstream_error', 'Failed to erase stored media', { cause, expose: false });
 }
 
 function safePathSegment(value: string): string {

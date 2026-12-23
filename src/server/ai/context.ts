@@ -31,6 +31,9 @@ export type KnowledgeBaseSnippet = {
   updatedAt: string;
 };
 
+/** Zero is a price too: "$0.00" is not how a person says it. */
+export const FREE_OF_CHARGE = 'free';
+
 /**
  * What a receptionist knows without looking anything up. Without it the model
  * could not answer "how much is a cleaning?" or "are you open today?", even
@@ -43,7 +46,8 @@ export type BusinessFacts = {
   /** Local date and time of the business, e.g. "Monday, April 27, 2026 at 9:00 AM". */
   now: string;
   services: Array<{ name: string; durationMinutes: number; price: string | null }>;
-  openingHours: Array<{ weekday: string; opens: string; closes: string }>;
+  /** `day` is 0 for Sunday, as in the database. */
+  openingHours: Array<{ day: number; weekday: string; opens: string; closes: string }>;
 };
 
 export type AiRuntimeContext = {
@@ -442,10 +446,7 @@ export function toBusinessFacts(input: {
 }): BusinessFacts {
   const timezone = input.tenant.timezone || DEFAULT_TIMEZONE;
   const locale = input.config?.default_locale || DEFAULT_LOCALE;
-  const price = new Intl.NumberFormat(locale, {
-    style: 'currency',
-    currency: input.config?.currency || DEFAULT_CURRENCY,
-  });
+  const currency = input.config?.currency || DEFAULT_CURRENCY;
 
   return {
     name: input.config?.studio_name || input.tenant.name,
@@ -459,14 +460,28 @@ export function toBusinessFacts(input: {
     services: input.services.map((service) => ({
       name: service.name,
       durationMinutes: service.duration_minutes,
-      price: service.price_cents === null ? null : price.format(service.price_cents / 100),
+      price: formatPrice(service.price_cents, locale, currency),
     })),
     openingHours: input.hours.map((row) => ({
+      day: row.weekday,
       weekday: weekdays[row.weekday] ?? String(row.weekday),
       opens: row.opens_at.slice(0, 5),
       closes: row.closes_at.slice(0, 5),
     })),
   };
+}
+
+function formatPrice(cents: number | null, locale: string, currency: string): string | null {
+  if (cents === null || cents === 0) {
+    return cents === null ? null : FREE_OF_CHARGE;
+  }
+
+  return new Intl.NumberFormat(locale, {
+    style: 'currency',
+    currency,
+    // $120, but $49.50.
+    minimumFractionDigits: cents % 100 === 0 ? 0 : 2,
+  }).format(cents / 100);
 }
 
 function selectActivePrompt(prompts: ActiveAiPrompt[], tenantId: string): ActiveAiPrompt | null {

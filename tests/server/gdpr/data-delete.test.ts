@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
+import type { MediaEraser } from '@/server/storage/media-storage';
 import type { AuthSession } from '@/lib/auth/session';
 import {
   type GdprDeleteRepository,
@@ -11,12 +12,27 @@ import { type AuditLogInput } from '@/server/gdpr/data-export';
 
 const NOW = new Date('2026-05-08T08:00:00.000Z');
 
+let erased: string[];
+
+const media: MediaEraser = {
+  async eraseVoiceMessage({ tenantId, messageId }) {
+    erased.push(`${tenantId}/${messageId}`);
+  },
+  async eraseTenant(tenantId) {
+    erased.push(tenantId);
+  },
+};
+
+beforeEach(() => {
+  erased = [];
+});
+
 describe('GdprDeleteService — tenant deletion lifecycle', () => {
   it('schedules a tenant soft delete with 30 days grace period', async () => {
     const repository = new FakeGdprDeleteRepository();
     repository.tenants.set('tenant_1', { exists: true, deletedAt: null });
 
-    const service = new GdprDeleteService(repository);
+    const service = new GdprDeleteService(repository, media);
     const result = await service.requestTenantDeletion({
       session: ownerSession(),
       now: NOW,
@@ -47,7 +63,7 @@ describe('GdprDeleteService — tenant deletion lifecycle', () => {
   it('blocks admin role from requesting tenant deletion (only owner)', async () => {
     const repository = new FakeGdprDeleteRepository();
     repository.tenants.set('tenant_1', { exists: true, deletedAt: null });
-    const service = new GdprDeleteService(repository);
+    const service = new GdprDeleteService(repository, media);
 
     await expect(
       service.requestTenantDeletion({
@@ -63,7 +79,7 @@ describe('GdprDeleteService — tenant deletion lifecycle', () => {
       exists: true,
       deletedAt: '2026-06-08T08:00:00.000Z',
     });
-    const service = new GdprDeleteService(repository);
+    const service = new GdprDeleteService(repository, media);
 
     await expect(
       service.requestTenantDeletion({ session: ownerSession(), now: NOW }),
@@ -76,7 +92,7 @@ describe('GdprDeleteService — tenant deletion lifecycle', () => {
       exists: true,
       deletedAt: '2026-06-08T08:00:00.000Z',
     });
-    const service = new GdprDeleteService(repository);
+    const service = new GdprDeleteService(repository, media);
 
     await service.cancelTenantDeletion({ session: ownerSession(), now: NOW });
 
@@ -94,7 +110,7 @@ describe('GdprDeleteService — tenant deletion lifecycle', () => {
       exists: true,
       deletedAt: '2026-06-08T08:00:00.000Z',
     });
-    const service = new GdprDeleteService(repository);
+    const service = new GdprDeleteService(repository, media);
 
     await expect(
       service.executeTenantHardDelete({ tenantId: 'tenant_1', now: NOW }),
@@ -105,7 +121,7 @@ describe('GdprDeleteService — tenant deletion lifecycle', () => {
     const repository = new FakeGdprDeleteRepository();
     const past = '2026-05-01T08:00:00.000Z';
     repository.tenants.set('tenant_1', { exists: true, deletedAt: past });
-    const service = new GdprDeleteService(repository);
+    const service = new GdprDeleteService(repository, media);
 
     await service.executeTenantHardDelete({ tenantId: 'tenant_1', now: NOW });
 
@@ -125,7 +141,7 @@ describe('GdprDeleteService — tenant deletion lifecycle', () => {
       { tenantId: 'tenant_1', scheduledHardDeleteAt: '2026-05-01T08:00:00.000Z' },
       { tenantId: 'tenant_2', scheduledHardDeleteAt: '2026-05-08T07:00:00.000Z' },
     ];
-    const service = new GdprDeleteService(repository);
+    const service = new GdprDeleteService(repository, media);
 
     await expect(service.listScheduledHardDeletes(NOW)).resolves.toEqual(repository.scheduledList);
   });
@@ -140,7 +156,8 @@ describe('GdprDeleteService — customer-level deletion', () => {
       appointments: 1,
       optOuts: 1,
     });
-    const service = new GdprDeleteService(repository);
+    repository.voiceMessages = ['voice_1', 'voice_2'];
+    const service = new GdprDeleteService(repository, media);
 
     const result = await service.deleteCustomerData({
       session: adminSession(),
@@ -156,15 +173,38 @@ describe('GdprDeleteService — customer-level deletion', () => {
       expect.objectContaining({
         action: 'gdpr.customer.deletion.executed',
         metadata: expect.objectContaining({
-          customerPhone: '393331112233',
+          customerMasked: '***2233',
+          recordings: 2,
           deleted: 7,
         }),
       }),
     ]);
+    expect(JSON.stringify(repository.auditLogs)).not.toContain('393331112233');
+    expect(erased).toEqual(['tenant_1/voice_1', 'tenant_1/voice_2']);
+  });
+
+  it('keeps the rows when the recordings cannot be erased, so it can be asked again', async () => {
+    const repository = new FakeGdprDeleteRepository();
+    repository.customerCounts.set('tenant_1:393331112233', { ...zeroBreakdown(), messages: 1 });
+    repository.voiceMessages = ['voice_1'];
+    const service = new GdprDeleteService(repository, {
+      ...media,
+      eraseVoiceMessage: () => Promise.reject(new Error('storage is down')),
+    });
+
+    await expect(
+      service.deleteCustomerData({
+        session: adminSession(),
+        customerPhone: '393331112233',
+        now: NOW,
+      }),
+    ).rejects.toThrow('storage is down');
+    expect(repository.deletions).toEqual([]);
+    expect(repository.auditLogs).toEqual([]);
   });
 
   it('responds 404 when no customer data exists (anti-leak)', async () => {
-    const service = new GdprDeleteService(new FakeGdprDeleteRepository());
+    const service = new GdprDeleteService(new FakeGdprDeleteRepository(), media);
 
     await expect(
       service.deleteCustomerData({
@@ -186,6 +226,7 @@ class FakeGdprDeleteRepository implements GdprDeleteRepository {
   readonly deletions: Array<{ tenantId: string; customerPhone: string }> = [];
 
   scheduledList: ScheduledTenantDeletion[] = [];
+  voiceMessages: string[] = [];
 
   async getTenantDeletionStatus(
     tenantId: string,
@@ -231,6 +272,10 @@ class FakeGdprDeleteRepository implements GdprDeleteRepository {
     customerPhone: string;
   }): Promise<ReturnType<typeof zeroBreakdown>> {
     return this.customerCounts.get(`${input.tenantId}:${input.customerPhone}`) ?? zeroBreakdown();
+  }
+
+  async listCustomerVoiceMessages(): Promise<string[]> {
+    return this.voiceMessages;
   }
 
   async deleteCustomerRows(input: {

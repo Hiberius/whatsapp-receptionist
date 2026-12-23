@@ -1,9 +1,3 @@
-// Fatto da Claude Code l'8 maggio 2026.
-// GDPR Art. 17 — job cron giornaliero hard-delete tenant scaduti.
-//
-// Auth: header INTERNAL_JOB_SECRET (pattern coerente con
-// appointment-reminders e whatsapp-outbox jobs).
-
 import { type NextRequest, type NextResponse } from 'next/server';
 import { z } from 'zod';
 
@@ -15,6 +9,7 @@ import { createGdprDeleteService } from '@/server/gdpr/data-delete';
 
 export const runtime = 'nodejs';
 
+/** Deletes the businesses whose 30 day grace period is over. */
 const ProcessHardDeleteBodySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).optional(),
   dryRun: z.boolean().optional(),
@@ -83,10 +78,7 @@ export async function POST(request: NextRequest): Promise<NextResponse> {
   }, request);
 }
 
-/**
- * Vercel Cron invoca i job in `GET` e non può inviare header custom: senza
- * questo handler lo scheduler riceveva 405 e il job non girava mai.
- */
+/** Vercel Cron calls jobs with GET. */
 export async function GET(request: NextRequest): Promise<NextResponse> {
   return POST(request);
 }

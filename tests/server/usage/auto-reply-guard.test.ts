@@ -241,8 +241,8 @@ class FakeUsageRepository implements UsageLimitsRepository {
     };
   }
 
-  async hasConversationInMonth(): Promise<boolean> {
-    return false;
+  async firstInboundMessageId(): Promise<string | null> {
+    return null;
   }
 
   async incrementUsage(): Promise<void> {
