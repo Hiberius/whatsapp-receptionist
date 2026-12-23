@@ -50,13 +50,13 @@ const contracts: BoundaryContract[] = [
   {
     file: 'src/server/ai/booking-flow/repository.ts',
     className: 'SupabaseBookingBridgeRepository',
-    methodName: 'readConversationMetadata',
+    methodName: 'readMetadata',
     requiredGuards: [".eq('tenant_id', input.tenantId)", ".eq('id', input.conversationId)"],
   },
   {
     file: 'src/server/ai/booking-flow/repository.ts',
     className: 'SupabaseBookingBridgeRepository',
-    methodName: 'writeConversationMetadata',
+    methodName: 'writeMetadata',
     requiredGuards: [".eq('tenant_id', input.tenantId)", ".eq('id', input.conversationId)"],
   },
   {

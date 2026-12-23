@@ -1,142 +1,199 @@
 #!/usr/bin/env node
 /**
- * Database seed per ambiente dev locale.
+ * Fills a development database with one demo business: Northlight Dental.
+ * The business, its owner and its customers are made up.
  *
- * Popola:
- * - 3 tenant demo (dental, beauty, fitness) con owner user
- * - 5 conversazioni mock per il primo tenant
- * - 8 messaggi distribuiti
- * - 4 appointments mock
- * - 12 services
- * - business_hours per ognuno
+ *   node --env-file=.env.local scripts/seed-dev.mjs
  *
- * USO:
- *   node scripts/seed-dev.mjs
- *
- * Richiede SUPABASE_SERVICE_ROLE_KEY + NEXT_PUBLIC_SUPABASE_URL nell'env.
- *
- * IMPORTANTE: NON eseguire mai in produzione. Lo script verifica
- * NODE_ENV !== 'production' prima di iniziare.
+ * Needs NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY. You can run it
+ * again: it deletes the demo business first and leaves everything else alone.
+ * Sign in with owner@northlight.example and the password printed at the end.
  */
+import { randomBytes } from 'node:crypto';
 
-import { randomUUID } from 'node:crypto';
+import { createClient } from '@supabase/supabase-js';
 
-if (process.env['NODE_ENV'] === 'production') {
-  console.error('❌ Abort: NODE_ENV=production. Refusing to seed.');
+const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
+if (process.env.NODE_ENV === 'production') {
+  console.error('This is demo data: refusing to run with NODE_ENV=production.');
   process.exit(1);
 }
 
-const SUPABASE_URL = process.env['NEXT_PUBLIC_SUPABASE_URL'];
-const SERVICE_ROLE = process.env['SUPABASE_SERVICE_ROLE_KEY'];
-
-if (!SUPABASE_URL || !SERVICE_ROLE) {
-  console.error('❌ Missing NEXT_PUBLIC_SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY');
+if (!url || !serviceRoleKey) {
+  console.error('Set NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY first.');
   process.exit(1);
 }
 
-const tenants = [
+const supabase = createClient(url, serviceRoleKey, {
+  auth: { persistSession: false, autoRefreshToken: false },
+});
+
+const OWNER_EMAIL = 'owner@northlight.example';
+const SLUG = 'northlight-dental-demo';
+/** 360dialog identifies a business by this id: use it in test webhooks. */
+const PHONE_NUMBER_ID = process.env.DEMO_PHONE_NUMBER_ID ?? 'demo-phone-number';
+
+const services = [
+  { name: 'Check-up and cleaning', duration_minutes: 45, price_cents: 12000 },
+  { name: 'Teeth whitening', duration_minutes: 60, price_cents: 29000 },
+  { name: 'Filling', duration_minutes: 45, price_cents: 18000 },
+  { name: 'Aligner consultation', duration_minutes: 30, price_cents: 0 },
+  { name: 'Emergency visit', duration_minutes: 30, price_cents: 9500 },
+];
+
+const weekdays = [1, 2, 3, 4, 5];
+const businessHours = [
+  ...weekdays.map((weekday) => ({ weekday, opens_at: '09:00', closes_at: '18:00' })),
+  { weekday: 6, opens_at: '09:00', closes_at: '13:00' },
+];
+
+const knowledge = [
   {
-    id: randomUUID(),
-    name: 'Studio Dentistico Rossi',
-    vertical: 'dental',
-    timezone: 'Europe/Rome',
-    locale: 'it-IT',
-    vat_number: '12345678901',
+    title: 'Parking and access',
+    category: 'visit',
+    content:
+      'Free parking behind the building, entrance on Alder Lane. The practice is on the ground floor and step-free.',
   },
   {
-    id: randomUUID(),
-    name: 'Beauty Center Roma',
-    vertical: 'beauty',
-    timezone: 'Europe/Rome',
-    locale: 'it-IT',
-    vat_number: '23456789012',
+    title: 'Insurance and payment',
+    category: 'payment',
+    content:
+      'We accept cards and cash. We give every patient an itemised receipt to send to their insurer. Payment is due on the day.',
   },
   {
-    id: randomUUID(),
-    name: 'Pilates Studio Milano',
-    vertical: 'fitness',
-    timezone: 'Europe/Rome',
-    locale: 'it-IT',
-    vat_number: '34567890123',
+    title: 'Before a whitening session',
+    category: 'treatment',
+    content:
+      'Whitening takes one hour. A check-up in the last six months is required. Avoid coffee and red wine for 48 hours after it.',
+  },
+  {
+    title: 'Changing an appointment',
+    category: 'visit',
+    content: 'You can move or cancel free of charge up to 24 hours before the appointment.',
   },
 ];
 
-async function callRpc(table, payload) {
-  const response = await fetch(`${SUPABASE_URL}/rest/v1/${table}`, {
-    method: 'POST',
-    headers: {
-      apikey: SERVICE_ROLE,
-      Authorization: `Bearer ${SERVICE_ROLE}`,
-      'Content-Type': 'application/json',
-      Prefer: 'return=representation',
-    },
-    body: JSON.stringify(payload),
-  });
+const templates = [
+  'appointment_confirmation',
+  'appointment_reminder_24h',
+  'appointment_reminder_1h',
+  'appointment_cancellation',
+];
 
-  if (!response.ok) {
-    const text = await response.text();
-    throw new Error(`Insert ${table} failed: ${response.status} ${text}`);
+async function must(label, query) {
+  const { data, error } = await query;
+
+  if (error) {
+    throw new Error(`${label}: ${error.message}`);
   }
 
-  return response.json();
+  return data;
+}
+
+async function removePreviousDemo() {
+  await must('delete demo business', supabase.from('tenants').delete().eq('slug', SLUG));
+  const { users } = await must('list users', supabase.auth.admin.listUsers({ perPage: 1000 }));
+  const previous = users.find(({ email }) => email === OWNER_EMAIL);
+
+  if (previous) {
+    await must('delete demo owner', supabase.auth.admin.deleteUser(previous.id));
+  }
 }
 
 async function main() {
-  console.log('🌱 Seeding dev database...');
-  console.log(`   Target: ${SUPABASE_URL}`);
+  await removePreviousDemo();
 
-  // Tenants
-  console.log('\n📦 Tenants...');
-  for (const tenant of tenants) {
-    try {
-      await callRpc('tenants', tenant);
-      console.log(`   ✓ ${tenant.name} (${tenant.vertical})`);
-    } catch (error) {
-      console.error(`   ✗ ${tenant.name}: ${error.message}`);
-    }
-  }
+  const tenant = await must(
+    'create business',
+    supabase
+      .from('tenants')
+      .insert({
+        name: 'Northlight Dental',
+        slug: SLUG,
+        plan: 'professional',
+        billing_email: OWNER_EMAIL,
+        country: 'US',
+        timezone: 'America/New_York',
+        business_type: 'dental',
+      })
+      .select('id')
+      .single(),
+  );
+  const tenant_id = tenant.id;
 
-  // Services per tenant 0 (dental)
-  const dentalServices = [
-    { name: 'Igiene dentale', duration_minutes: 45, price_eur: 80 },
-    { name: 'Otturazione', duration_minutes: 60, price_eur: 120 },
-    { name: 'Visita di controllo', duration_minutes: 20, price_eur: 0 },
-    { name: 'Estrazione', duration_minutes: 45, price_eur: 100 },
-  ];
-  console.log('\n💼 Services dental...');
-  for (const service of dentalServices) {
-    try {
-      await callRpc('services', { ...service, tenant_id: tenants[0].id, is_active: true });
-      console.log(`   ✓ ${service.name}`);
-    } catch (error) {
-      console.error(`   ✗ ${service.name}: ${error.message}`);
-    }
-  }
+  await must(
+    'create settings',
+    supabase.from('tenant_config').insert({
+      tenant_id,
+      studio_name: 'Northlight Dental',
+      assistant_name: 'Ava',
+      city: 'Portland, Maine',
+      address: '14 Alder Lane',
+      phone: '+12075550100',
+      email: 'hello@northlight.example',
+      default_locale: 'en-US',
+      currency: 'USD',
+      auto_reply_enabled: true,
+      human_escalation_email: OWNER_EMAIL,
+    }),
+  );
 
-  // Business hours dental
-  console.log('\n🕐 Business hours dental...');
-  for (let dayOfWeek = 1; dayOfWeek <= 5; dayOfWeek += 1) {
-    try {
-      await callRpc('business_hours', {
-        tenant_id: tenants[0].id,
-        day_of_week: dayOfWeek,
-        opens_at: '09:00:00',
-        closes_at: '19:00:00',
-      });
-      console.log(`   ✓ Day ${dayOfWeek}`);
-    } catch (error) {
-      console.error(`   ✗ Day ${dayOfWeek}: ${error.message}`);
-    }
-  }
+  const withTenant = (rows) => rows.map((row) => ({ tenant_id, ...row }));
+  await must('create services', supabase.from('services').insert(withTenant(services)));
+  await must('create hours', supabase.from('business_hours').insert(withTenant(businessHours)));
+  await must('create knowledge', supabase.from('knowledge_base').insert(withTenant(knowledge)));
+  await must(
+    'create templates',
+    supabase.from('whatsapp_message_templates').insert(
+      withTenant(
+        templates.map((name) => ({
+          name,
+          language_code: 'en',
+          category: 'utility',
+          status: 'approved',
+        })),
+      ),
+    ),
+  );
+  await must(
+    'connect WhatsApp',
+    supabase.from('integrations').insert({
+      tenant_id,
+      provider: 'whatsapp_360dialog',
+      external_account_id: PHONE_NUMBER_ID,
+      status: 'active',
+      config: { phone_number_id: PHONE_NUMBER_ID, display_phone_number: '+12075550100' },
+    }),
+  );
 
-  console.log('\n✅ Seed completato.');
-  console.log(`\n💡 Test login con email tenant owner:`);
-  for (const tenant of tenants) {
-    console.log(`   - tenant_id: ${tenant.id}`);
-  }
+  const password = process.env.DEMO_PASSWORD ?? randomBytes(12).toString('base64url');
+  const { user } = await must(
+    'create owner',
+    supabase.auth.admin.createUser({
+      email: OWNER_EMAIL,
+      password,
+      email_confirm: true,
+      app_metadata: { tenant_id, role: 'owner' },
+      user_metadata: { full_name: 'Maya Ellison' },
+    }),
+  );
+  await must(
+    'link owner',
+    supabase
+      .from('users')
+      .insert({ id: user.id, tenant_id, role: 'owner', full_name: 'Maya Ellison' }),
+  );
+
+  console.log('Northlight Dental is ready.');
+  console.log(`  Business id:      ${tenant_id}`);
+  console.log(`  WhatsApp number:  ${PHONE_NUMBER_ID}`);
+  console.log(`  Sign in:          ${OWNER_EMAIL}`);
+  console.log(`  Password:         ${process.env.DEMO_PASSWORD ? '(from DEMO_PASSWORD)' : password}`);
 }
 
 main().catch((error) => {
-  console.error('💥 Seed failed:', error);
+  console.error(`Seed failed. ${error.message}`);
   process.exit(1);
 });

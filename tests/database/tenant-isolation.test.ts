@@ -14,7 +14,7 @@ describe('tenant A/B database isolation', () => {
   let db: PGlite;
 
   beforeAll(async () => {
-    db = await createTenantTestDatabase();
+    db = await createTenantTestDatabase({ grantTables: true });
   }, 60_000);
 
   afterAll(async () => {

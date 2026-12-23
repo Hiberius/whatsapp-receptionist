@@ -71,6 +71,11 @@ const postgresPrelude = `
   as $$
     select coalesce(auth.jwt() ->> 'role', '');
   $$;
+
+  -- What a new Supabase project grants before any migration runs.
+  grant usage on schema public to anon, authenticated, service_role;
+  alter default privileges in schema public
+    grant all on tables to anon, authenticated, service_role;
 `;
 
 const fixtures = `
@@ -180,7 +185,14 @@ const fixtures = `
     ('Prospect', 'prospect@example.com', 'sales', 'Hello');
 `;
 
-export async function createTenantTestDatabase(): Promise<PGlite> {
+/**
+ * @param options.grantTables Gives signed-in users every table, to prove that
+ *   row level security alone keeps businesses apart. Without it the database
+ *   has the permissions that the migrations leave.
+ */
+export async function createTenantTestDatabase(
+  options: { grantTables?: boolean } = {},
+): Promise<PGlite> {
   const db = new PGlite({
     extensions: {
       btree_gist,
@@ -201,15 +213,15 @@ export async function createTenantTestDatabase(): Promise<PGlite> {
     await db.exec(migration);
   }
 
-  await db.exec(`
-    grant usage on schema auth to anon, authenticated, service_role;
-    grant usage on schema public to authenticated;
-    grant select, insert, update, delete on all tables in schema public to authenticated;
-    grant usage, select on all sequences in schema public to authenticated;
-    grant usage on schema public to service_role;
-    grant select, insert, update, delete on all tables in schema public to service_role;
-    grant usage, select on all sequences in schema public to service_role;
-  `);
+  await db.exec('grant usage on schema auth to anon, authenticated, service_role;');
+
+  if (options.grantTables) {
+    await db.exec(`
+      grant select, insert, update, delete on all tables in schema public to authenticated;
+      grant usage, select on all sequences in schema public to authenticated;
+    `);
+  }
+
   await db.exec(fixtures);
 
   return db;

@@ -74,6 +74,11 @@ alter table public.tenant_config alter column default_locale set default 'en-US'
 alter table public.tenants alter column timezone set default 'UTC';
 alter table public.tenants alter column country set default 'US';
 
+-- 3. Onboarding --------------------------------------------------------------
+-- Postgres rejected every call, so no business could sign up: "returning ...
+-- trial_ends_at" is also the name of an output column, and the IP address was
+-- inserted as text into an inet column.
+
 create or replace function public.create_tenant_onboarding(
   p_user_id uuid,
   p_user_email text,
@@ -138,7 +143,7 @@ begin
     nullif(p_tenant ->> 'businessType', ''),
     (p_tenant ->> 'trialEndsAt')::timestamptz
   )
-  returning id, slug, name, trial_ends_at
+  returning tenants.id, tenants.slug, tenants.name, tenants.trial_ends_at
   into v_tenant_id, v_tenant_slug, v_tenant_name, v_trial_ends_at;
 
   insert into public.users (
@@ -251,7 +256,7 @@ begin
     'onboarding.tenant.created',
     'tenant',
     v_tenant_id,
-    nullif(p_audit ->> 'ipAddress', ''),
+    nullif(p_audit ->> 'ipAddress', '')::inet,
     nullif(p_audit ->> 'userAgent', ''),
     jsonb_build_object(
       'source', 'api',
