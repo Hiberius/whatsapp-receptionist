@@ -6,7 +6,7 @@ import { runRequest, type ApiResult } from './settings-api';
 
 export const SERVICES_ENDPOINT = '/api/settings/services';
 
-/** Proiezione client di `TenantServiceSettings` (vedi nota in business-hours-model). */
+/** What the browser needs of `TenantServiceSettings`. */
 export const ServiceSchema = z.object({
   id: z.string(),
   name: z.string(),
@@ -18,17 +18,17 @@ export const ServiceSchema = z.object({
 
 export type ServiceView = z.output<typeof ServiceSchema>;
 
-/** Campi così come li digita l'utente: tutto stringa, nessuna conversione. */
+/** The fields as typed: all strings, nothing converted. */
 export interface ServiceDraft {
   readonly name: string;
   readonly description: string;
   readonly durationMinutes: string;
-  /** Euro come li scrive l'utente: `35`, `35,50`, `35.50`. */
+  /** As people write it: `35`, `35.50`, `35,50`. */
   readonly price: string;
   readonly active: boolean;
 }
 
-/** Valori normalizzati, pronti per l'API: il prezzo è in centesimi interi. */
+/** Ready for the API. Prices are whole cents. */
 export interface NormalizedService {
   readonly name: string;
   readonly description: string | null;
@@ -57,10 +57,10 @@ const MAX_NAME_LENGTH = 120;
 const MAX_DESCRIPTION_LENGTH = 500;
 const MIN_DURATION_MINUTES = 5;
 const MAX_DURATION_MINUTES = 480;
-/** Stesso tetto della route: 1.000.000 centesimi = 10.000 €. */
+/** The same ceiling as the route: 10,000.00 in any currency. */
 const MAX_PRICE_CENTS = 1_000_000;
 
-/** Fino a due decimali, separati da virgola o punto. */
+/** Up to two decimals, after a dot or a comma. */
 const PRICE_PATTERN = /^(\d{1,7})(?:[.,](\d{1,2}))?$/;
 
 export function toServiceDraft(service: ServiceView): ServiceDraft {
@@ -80,23 +80,21 @@ export function validateServiceDraft(draft: ServiceDraft): ServiceValidation {
   const price = parsePriceToCents(draft.price);
 
   const errors: ServiceFieldErrors = {
-    ...(name.length === 0 ? { name: 'Il nome del servizio è obbligatorio.' } : {}),
+    ...(name.length === 0 ? { name: 'Give the service a name.' } : {}),
     ...(name.length > MAX_NAME_LENGTH
-      ? { name: `Il nome non può superare ${MAX_NAME_LENGTH} caratteri.` }
+      ? { name: `Keep the name under ${MAX_NAME_LENGTH} characters.` }
       : {}),
     ...(description.length > MAX_DESCRIPTION_LENGTH
-      ? { description: `La descrizione non può superare ${MAX_DESCRIPTION_LENGTH} caratteri.` }
+      ? { description: `Keep the description under ${MAX_DESCRIPTION_LENGTH} characters.` }
       : {}),
     ...(duration === null
       ? {
-          durationMinutes: `La durata deve essere un numero intero di minuti tra ${MIN_DURATION_MINUTES} e ${MAX_DURATION_MINUTES}.`,
+          durationMinutes: `Use whole minutes, from ${MIN_DURATION_MINUTES} to ${MAX_DURATION_MINUTES}.`,
         }
       : {}),
-    ...(price === 'invalid'
-      ? { price: 'Il prezzo deve essere un importo in euro con al massimo due decimali.' }
-      : {}),
+    ...(price === 'invalid' ? { price: 'Write an amount like 45 or 45.50.' } : {}),
     ...(typeof price === 'number' && price > MAX_PRICE_CENTS
-      ? { price: 'Il prezzo supera il massimo consentito (10.000 €).' }
+      ? { price: 'The highest price is 10,000.' }
       : {}),
   };
 
@@ -117,10 +115,8 @@ export function validateServiceDraft(draft: ServiceDraft): ServiceValidation {
 }
 
 /**
- * Solo i campi davvero cambiati.
- *
- * L'API rifiuta un patch vuoto e registra in audit log l'elenco dei campi
- * toccati: inviare tutto ogni volta renderebbe quel log inutilizzabile.
+ * Only what changed: the API refuses an empty change, and writes the list of
+ * touched fields in the audit log.
  */
 export function buildServicePatch(
   current: ServiceView,
@@ -140,14 +136,12 @@ export function buildServicePatch(
 export async function createService(input: {
   readonly service: NormalizedService;
 }): Promise<ApiResult<ServiceView>> {
-  return runRequest(
-    () =>
-      apiFetch(SERVICES_ENDPOINT, {
-        schema: ServiceSchema,
-        method: 'POST',
-        body: input.service,
-      }),
-    'Non siamo riusciti a creare il servizio. Riprova tra poco.',
+  return runRequest(() =>
+    apiFetch(SERVICES_ENDPOINT, {
+      schema: ServiceSchema,
+      method: 'POST',
+      body: input.service,
+    }),
   );
 }
 
@@ -155,31 +149,27 @@ export async function updateService(input: {
   readonly serviceId: string;
   readonly patch: Partial<NormalizedService>;
 }): Promise<ApiResult<ServiceView>> {
-  return runRequest(
-    () =>
-      apiFetch(serviceUrl(input.serviceId), {
-        schema: ServiceSchema,
-        method: 'PATCH',
-        body: input.patch,
-      }),
-    'Non siamo riusciti a salvare le modifiche. Riprova tra poco.',
+  return runRequest(() =>
+    apiFetch(serviceUrl(input.serviceId), {
+      schema: ServiceSchema,
+      method: 'PATCH',
+      body: input.patch,
+    }),
   );
 }
 
 /**
- * DELETE non cancella: la route chiama `archiveService`, che porta `active` a
- * `false`. Gli appuntamenti già presi continuano a puntare al servizio.
+ * DELETE does not delete: the service stops being offered, and the appointments
+ * already taken keep pointing to it.
  */
 export async function archiveService(input: {
   readonly serviceId: string;
 }): Promise<ApiResult<ServiceView>> {
-  return runRequest(
-    () =>
-      apiFetch(serviceUrl(input.serviceId), {
-        schema: ServiceSchema,
-        method: 'DELETE',
-      }),
-    'Non siamo riusciti ad archiviare il servizio. Riprova tra poco.',
+  return runRequest(() =>
+    apiFetch(serviceUrl(input.serviceId), {
+      schema: ServiceSchema,
+      method: 'DELETE',
+    }),
   );
 }
 
@@ -188,10 +178,8 @@ function serviceUrl(serviceId: string): string {
 }
 
 /**
- * Euro digitati → centesimi interi.
- *
- * L'aritmetica resta su interi (niente `parseFloat` moltiplicato per 100, che
- * su `1,15` restituisce 114.99999999999999).
+ * From what was typed to whole cents, without floating point: `1.15 * 100` is
+ * 114.99999999999999.
  */
 export function parsePriceToCents(value: string): number | null | 'invalid' {
   const normalized = value.trim();
@@ -227,22 +215,17 @@ export function parseDurationMinutes(value: string): number | null {
   return minutes;
 }
 
-/** Centesimi → valore del campo prezzo. Stringa vuota se il prezzo non c'è. */
+/** From cents to the price field. Empty when there is no price. */
 export function centsToPriceInput(cents: number | null): string {
   if (cents === null) {
     return '';
   }
 
-  return `${Math.trunc(cents / 100)},${String(cents % 100).padStart(2, '0')}`;
-}
+  const decimals = cents % 100;
 
-export function formatPrice(cents: number | null): string {
-  if (cents === null) {
-    return 'Prezzo non indicato';
-  }
-
-  // La divisione serve solo alla formattazione: il dato persistito resta intero.
-  return new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' }).format(cents / 100);
+  return decimals === 0
+    ? String(cents / 100)
+    : `${Math.trunc(cents / 100)}.${String(decimals).padStart(2, '0')}`;
 }
 
 export function formatDuration(minutes: number): string {

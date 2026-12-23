@@ -11,9 +11,9 @@ export type DownloadWhatsAppMediaInput = {
   mediaId: string;
   expectedMimeType?: string | null;
   /**
-   * Tenant proprietario del media. Il media di 360dialog è leggibile solo con
-   * la chiave del numero che lo ha ricevuto: senza tenant si ricade sulla
-   * chiave globale, che funziona solo per i tenant non ancora migrati.
+   * The business that owns the media. 360dialog only serves a file to the key of
+   * the number that received it: without this the global key is used, which works
+   * only for businesses that have not moved to their own.
    */
   tenantId?: string;
 };
@@ -127,7 +127,7 @@ export class Dialog360WhatsAppMediaClient implements WhatsAppMediaDownloader {
 
     logger.warn(
       { tenantId: tenantId ?? null },
-      'Download media WhatsApp senza credenziali di tenant: fallback alla chiave globale',
+      'Downloading WhatsApp media without the credentials of the business: using the global key',
     );
 
     return globalApiKey;

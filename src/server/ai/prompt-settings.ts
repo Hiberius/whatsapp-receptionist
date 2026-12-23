@@ -1,6 +1,7 @@
 import type { AuthSession } from '@/lib/auth/session';
 import { env } from '@/lib/env';
 import { AppError } from '@/lib/errors/app-error';
+import { DEFAULT_ASSISTANT_NAME } from '@/lib/i18n/language';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import {
   AI_PROMPT_IMMUTABLE_SECTIONS,
@@ -9,7 +10,7 @@ import {
   type PromptSection,
 } from '@/server/ai/domain-reply';
 
-/** Chiave del prompt gestito da questa schermata (vedi `AiContextProvider.load`). */
+/** Key of the prompt edited on this page (see `AiContextProvider.load`). */
 export const AI_PROMPT_KEY = 'domain_reply';
 
 const MIN_PERSONA_LENGTH = 20;
@@ -28,12 +29,12 @@ export type AiPromptVersion = {
 export type AiPromptSettings = {
   promptKey: string;
   assistantName: string;
-  /** Personalita' usata quando il tenant non ha ancora pubblicato nulla. */
+  /** Used until the business publishes its own. */
   defaultPersona: string;
   activeVersion: AiPromptVersion | null;
   versions: AiPromptVersion[];
   immutableSections: readonly PromptSection[];
-  /** Anteprima del system prompt che il modello ricevera' davvero. */
+  /** The system prompt the model really receives. */
   composedPreview: string;
   limits: {
     minLength: number;
@@ -90,13 +91,12 @@ export class AiPromptSettingsService {
   }
 
   /**
-   * Pubblica una nuova versione della personalita' e disattiva le precedenti.
+   * Publishes a new version of the personality and retires the previous ones.
    *
-   * L'inserimento precede la disattivazione: nella finestra tra le due query
-   * possono risultare due righe attive, e `selectActivePrompt` sceglie quella
-   * con `version` piu' alta, cioe' la nuova. L'ordine inverso lascerebbe invece
-   * una finestra senza prompt attivo, in cui le risposte tornano alla
-   * personalita' di default senza che nessuno l'abbia chiesto.
+   * The insert comes first: between the two queries there may be two active rows,
+   * and `selectActivePrompt` picks the highest version, the new one. The other way
+   * round would leave a moment with no active prompt, and replies would fall back
+   * to the default personality without anybody asking for it.
    */
   async publishPersona(input: {
     session: AuthSession;
@@ -114,7 +114,7 @@ export class AiPromptSettingsService {
     if (versions.some((version) => version.active && version.promptText === promptText)) {
       throw new AppError(
         'conflict',
-        'La personalita attiva e gia questa: nessuna modifica da salvare',
+        'This personality is already active: there is nothing to save',
       );
     }
 
@@ -149,7 +149,7 @@ export class AiPromptSettingsService {
     return this.getSettings({ session: input.session });
   }
 
-  /** Riattiva una versione precedente, senza crearne una nuova. */
+  /** Makes an earlier version active again, without creating a new one. */
   async activateVersion(input: {
     session: AuthSession;
     versionId: string;
@@ -206,7 +206,7 @@ export class SupabaseAiPromptSettingsRepository implements AiPromptSettingsRepos
 
     const row = data as { assistant_name: string | null } | null;
 
-    return row?.assistant_name?.trim() || 'Ambrogio';
+    return row?.assistant_name?.trim() || DEFAULT_ASSISTANT_NAME;
   }
 
   async listVersions(input: { tenantId: string; promptKey: string }): Promise<AiPromptVersion[]> {
@@ -365,8 +365,8 @@ function nextVersionNumber(versions: AiPromptVersion[]): number {
 }
 
 /**
- * `ANTHROPIC_MODEL_PRIMARY` ha default vuoto in `env.ts`, ma la colonna `model`
- * e' NOT NULL: registriamo `unset` invece di inventare un identificativo.
+ * `ANTHROPIC_MODEL_PRIMARY` may be empty but the `model` column is NOT NULL:
+ * store `unset` instead of inventing an identifier.
  */
 function promptModel(): string {
   return env.ANTHROPIC_MODEL_PRIMARY.trim() || 'unset';
@@ -378,14 +378,14 @@ function normalizePersona(value: string): string {
   if (normalized.length < MIN_PERSONA_LENGTH) {
     throw new AppError(
       'bad_request',
-      `La personalita deve contenere almeno ${MIN_PERSONA_LENGTH} caratteri`,
+      `The personality needs at least ${MIN_PERSONA_LENGTH} characters`,
     );
   }
 
   if (normalized.length > MAX_PERSONA_LENGTH) {
     throw new AppError(
       'bad_request',
-      `La personalita non puo superare ${MAX_PERSONA_LENGTH} caratteri`,
+      `The personality cannot be longer than ${MAX_PERSONA_LENGTH} characters`,
     );
   }
 

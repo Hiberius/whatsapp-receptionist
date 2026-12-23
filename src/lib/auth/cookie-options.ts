@@ -3,18 +3,14 @@ import { type CookieOptions } from '@supabase/ssr';
 import { env } from '@/lib/env';
 
 /**
- * Default sicuri per i cookie applicativi (sessione Supabase, CSRF, etc.).
+ * Safe defaults for every cookie the app sets.
  *
- * Decisioni:
- * - `httpOnly: true`  – impedisce a `document.cookie` di leggere il valore.
- * - `secure: true` solo in produzione, cosi' `localhost` (HTTP) resta usabile
- *   in sviluppo e test.
- * - `sameSite: 'lax'` – `'strict'` romperebbe il redirect OAuth Google
- *   Calendar, perche' il cookie non sarebbe inviato sulla richiesta GET di
- *   ritorno cross-site.
- * - `path: '/'` – il cookie e' valido per tutta l'app.
- * - **Nessun `domain` esplicito**: lasciamo che il browser usi l'host della
- *   richiesta. Settarlo manualmente espone i cookie a sub-domini non desiderati.
+ * - `httpOnly`: page scripts cannot read the value.
+ * - `secure` in production only, so http://localhost keeps working.
+ * - `sameSite: 'lax'`: 'strict' would drop the cookie on the way back from
+ *   Google's consent screen and break the calendar connection.
+ * - No `domain`: the browser uses the current host. Setting it would hand the
+ *   cookie to every subdomain.
  */
 const SECURE_DEFAULTS = {
   httpOnly: true,
@@ -23,14 +19,8 @@ const SECURE_DEFAULTS = {
 };
 
 /**
- * Restituisce un oggetto `CookieOptions` con i default sicuri applicati.
- *
- * Eventuali `overrides` vincono sui default (utile per casi limitati come
- * il logout, dove serve `maxAge: 0`). `domain` non e' mai settato dai default
- * ma puo' essere passato esplicitamente in override quando serve.
- *
- * @param overrides Override parziali (es. `maxAge`, `expires`).
- * @returns CookieOptions pronto da passare a `cookies().set(...)`.
+ * The safe defaults with `overrides` on top, for cases such as signing out,
+ * which needs `maxAge: 0`.
  */
 export function getSecureCookieOptions(overrides: CookieOptions = {}): CookieOptions {
   return {
@@ -40,13 +30,7 @@ export function getSecureCookieOptions(overrides: CookieOptions = {}): CookieOpt
   };
 }
 
-/**
- * Variante che accetta un `nodeEnv` esplicito, utile a test e a contesti
- * dove `env.NODE_ENV` non riflette la modalita' di esecuzione corrente.
- *
- * @param nodeEnv  Stringa NODE_ENV ('production', 'development', 'test', ...).
- * @param overrides Override parziali.
- */
+/** Same as above for an explicit NODE_ENV, for tests. */
 export function getSecureCookieOptionsForEnv(
   nodeEnv: string,
   overrides: CookieOptions = {},

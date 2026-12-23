@@ -104,6 +104,17 @@ describe('GdprDeleteService — tenant deletion lifecycle', () => {
     ]);
   });
 
+  it('cannot be cancelled once the grace period is over and files may be going', async () => {
+    const repository = new FakeGdprDeleteRepository();
+    repository.tenants.set('tenant_1', { exists: true, deletedAt: NOW.toISOString() });
+    const service = new GdprDeleteService(repository, media);
+
+    await expect(
+      service.cancelTenantDeletion({ session: ownerSession(), now: NOW }),
+    ).rejects.toMatchObject({ code: 'conflict' });
+    expect(repository.auditLogs).toEqual([]);
+  });
+
   it('refuses hard delete before grace period elapses', async () => {
     const repository = new FakeGdprDeleteRepository();
     repository.tenants.set('tenant_1', {
@@ -246,13 +257,15 @@ class FakeGdprDeleteRepository implements GdprDeleteRepository {
     }
   }
 
-  async clearTenantSoftDelete(tenantId: string): Promise<boolean> {
-    this.cleared.push(tenantId);
+  async clearTenantSoftDelete(input: { tenantId: string; now: Date }): Promise<boolean> {
+    const { tenantId, now } = input;
     const current = this.tenants.get(tenantId);
 
-    if (!current) {
+    if (!current?.deletedAt || new Date(current.deletedAt) <= now) {
       return false;
     }
+
+    this.cleared.push(tenantId);
 
     this.tenants.set(tenantId, { ...current, deletedAt: null });
     return true;
@@ -262,9 +275,9 @@ class FakeGdprDeleteRepository implements GdprDeleteRepository {
     return this.scheduledList;
   }
 
-  async hardDeleteTenant(tenantId: string): Promise<void> {
+  async hardDeleteTenant({ tenantId }: { tenantId: string; now: Date }): Promise<boolean> {
     this.hardDeleted.push(tenantId);
-    this.tenants.delete(tenantId);
+    return this.tenants.delete(tenantId);
   }
 
   async countCustomerRows(input: {

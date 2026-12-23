@@ -76,8 +76,7 @@ export type GoogleCalendarOAuthServiceOptions = {
   stateSecret?: string;
 };
 
-// `GoogleOAuthTokenResponse` viene re-esportato da `@/lib/external-schemas/google`
-// per usare lo stesso schema Zod runtime in tutto il codebase.
+// Re-exported so the whole codebase shares one schema for this answer.
 
 const calendarScopes = [
   'https://www.googleapis.com/auth/calendar.events',
@@ -497,7 +496,7 @@ function stringArray(value: unknown): string[] {
 }
 
 function withStatusParam(returnTo: string, status: string): string {
-  const url = new URL(returnTo, 'http://ambrogio.local');
+  const url = new URL(returnTo, 'http://app.local');
   url.searchParams.set('google_calendar', status);
 
   return `${url.pathname}${url.search}${url.hash}`;
@@ -524,8 +523,7 @@ async function readJson(response: Response): Promise<unknown> {
   }
 
   try {
-    // JSON.parse ritorna `any`; lo trattiamo come `unknown` per forzare
-    // narrowing nei chiamanti (Zod parse o type guards).
+    // JSON.parse returns `any`: `unknown` makes callers narrow it.
     const parsed: unknown = JSON.parse(text);
     return parsed;
   } catch {

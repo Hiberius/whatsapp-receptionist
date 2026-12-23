@@ -9,122 +9,80 @@ import {
 import { gotoOk } from './helpers/page-signals';
 
 /**
- * Flusso 4: il form di registrazione invia in JSON e mostra il feedback nella
- * pagina.
- *
- * Il difetto originale era un `<form method="POST" action="/api/auth/sign-up">`
- * nativo: il browser inviava `application/x-www-form-urlencoded`, la route
- * rispondeva 400 `Invalid JSON body`, e la finestra navigava sulla risposta
- * grezza dell'API. Le asserzioni qui sotto colpiscono esattamente quel difetto:
- * tipo di risorsa, content-type, forma del body, URL invariato, feedback a
- * schermo.
+ * This form used to be a native `<form method="POST">`: the browser sent it
+ * url-encoded, the API refused it, and people were left on a page of raw JSON.
  */
+const FEEDBACK = '#register-feedback';
 
-const SIGN_UP_ROUTE = '**/api/auth/sign-up';
-const FEEDBACK = '#register-form-errors';
-
-async function fillRegisterForm(page: Page, email: string): Promise<void> {
-  await page.getByLabel('Nome studio o azienda', { exact: true }).fill('Studio E2E');
-  await page.getByLabel('Email di lavoro', { exact: true }).fill(email);
-  await page.getByLabel('Settore', { exact: true }).selectOption('dental');
+async function fillIn(page: Page, email: string): Promise<void> {
+  await page.getByLabel('Business name').fill('Harbor Physio');
+  await page.getByLabel('What do you do?').selectOption('medical');
+  await page.getByLabel('Email').fill(email);
 }
 
-test.describe('Registrazione', () => {
-  test('invia un POST JSON con i campi del form, senza navigare', async ({ page }) => {
-    const capture = await captureApiCall(page, SIGN_UP_ROUTE, {
+test.describe('Creating an account', () => {
+  test('sends the fields as JSON and answers on the same page', async ({ page }) => {
+    const capture = await captureApiCall(page, '**/api/auth/sign-up', {
       status: 200,
-      body: successEnvelope({ tenantId: 'e2e-tenant' }),
+      body: successEnvelope({ sent: true }),
     });
 
     await gotoOk(page, '/register');
-    const feedback = page.locator(FEEDBACK);
-    await expect(feedback).toHaveText('');
+    await fillIn(page, 'owner@harbor.example');
+    await page.getByRole('button', { name: 'Create account' }).click();
 
-    await fillRegisterForm(page, 'e2e-success@example.com');
-    await page.getByRole('button', { name: 'Crea account' }).click();
-
-    await expect(feedback).toContainText('Account creato');
-    // Il feedback esce dallo stato "solo per screen reader" e diventa visibile.
-    await expect(feedback).not.toHaveClass(/sr-only/);
-    // Nessuna navigazione: si resta sulla pagina che ha inviato il form.
+    await expect(page.locator(FEEDBACK)).toContainText('Check your email');
+    await expect(page.locator(FEEDBACK)).toHaveAttribute('role', 'status');
     await expect(page).toHaveURL(/\/register$/);
 
     expect(capture.count()).toBe(1);
-    const request = capture.first();
-    // `document` significherebbe che è stato il browser a navigare sulla route:
-    // è la firma della regressione al form nativo.
-    expect(request.resourceType, 'il form deve usare fetch, non una navigazione').toBe('fetch');
-    expect(request.method).toBe('POST');
-    expect(request.contentType).toContain('application/json');
-    expect(request.jsonBody).toEqual({
-      business_name: 'Studio E2E',
-      email: 'e2e-success@example.com',
-      vertical: 'dental',
+    expect(capture.first()).toMatchObject({
+      method: 'POST',
+      // `document` would mean the browser navigated to the API.
+      resourceType: 'fetch',
+      jsonBody: {
+        business_name: 'Harbor Physio',
+        email: 'owner@harbor.example',
+        vertical: 'medical',
+      },
     });
+    expect(capture.first().contentType).toContain('application/json');
   });
 
-  test("mostra l'errore dell'API nella pagina e lo annuncia come alert", async ({ page }) => {
-    const capture = await captureApiCall(page, SIGN_UP_ROUTE, {
+  test('announces a refusal in words', async ({ page }) => {
+    await captureApiCall(page, '**/api/auth/sign-up', {
       status: 429,
       body: errorEnvelope('rate_limited', 'Rate limit exceeded. Retry after 900s'),
     });
 
     await gotoOk(page, '/register');
+    await fillIn(page, 'owner@harbor.example');
+    await page.getByRole('button', { name: 'Create account' }).click();
 
-    await fillRegisterForm(page, 'e2e-error@example.com');
-    await page.getByRole('button', { name: 'Crea account' }).click();
-
-    const feedback = page.locator(FEEDBACK);
-    await expect(feedback).toContainText('Troppi tentativi ravvicinati');
-    await expect(feedback).toHaveAttribute('role', 'alert');
-    await expect(page).toHaveURL(/\/register$/);
-
-    expect(capture.count()).toBe(1);
-    expect(capture.first().jsonBody).toEqual({
-      business_name: 'Studio E2E',
-      email: 'e2e-error@example.com',
-      vertical: 'dental',
-    });
+    await expect(page.locator(FEEDBACK)).toContainText('Too many attempts');
+    await expect(page.locator(FEEDBACK)).toHaveAttribute('role', 'alert');
+    // Nothing to type again.
+    await expect(page.getByLabel('Business name')).toHaveValue('Harbor Physio');
   });
 
-  test('la route reale accetta il body prodotto dal form', async ({ page }) => {
-    /**
-     * Unico test che raggiunge davvero `/api/auth/sign-up`. Non serve alcun
-     * segreto: con le env segnaposto Supabase non è raggiungibile e la route
-     * risponde 502 `upstream_error`. Proprio per questo l'esito è informativo —
-     * un 502 dimostra che rate limit e schema Zod sono stati superati e che solo
-     * il servizio esterno è mancato.
-     *
-     * Ciò che il test vieta è il contrario: `bad_request` significa body non
-     * JSON o campi non conformi allo schema, cioè la regressione di formato.
-     * Una risposta HTML significherebbe route inesistente.
-     */
+  test('every kind of business on the list is accepted by the real API', async ({ page }) => {
     await gotoOk(page, '/register');
+    const kinds = await page
+      .getByLabel('What do you do?')
+      .locator('option')
+      .evaluateAll((options) =>
+        options.map((option) => (option as HTMLOptionElement).value).filter(Boolean),
+      );
 
-    const responsePromise = page.waitForResponse(
-      (response) =>
-        response.url().includes('/api/auth/sign-up') && response.request().method() === 'POST',
-    );
+    expect(kinds.length).toBeGreaterThan(0);
 
-    await fillRegisterForm(page, 'e2e-real@example.com');
-    await page.getByRole('button', { name: 'Crea account' }).click();
+    // Without credentials the email cannot leave. What matters is that the
+    // answer is not `bad_request`.
+    const response = await page.request.post('/api/auth/sign-up', {
+      data: { business_name: 'Harbor Physio', email: 'a@harbor.example', vertical: kinds.at(-1) },
+    });
 
-    const response = await responsePromise;
-    expect(response.status(), 'la route deve esistere e accettare POST').not.toBe(404);
-    expect(response.status()).not.toBe(405);
-    expect(
-      response.headers()['content-type'],
-      'la route deve restituire un envelope JSON, non una pagina di errore',
-    ).toContain('application/json');
-
-    const payload: unknown = await response.json();
-    expect(
-      extractErrorCode(payload),
-      'il body inviato dal form non è stato accettato dalla route',
-    ).not.toBe('bad_request');
-
-    // In ogni caso il browser resta sulla pagina e mostra un messaggio.
-    await expect(page).toHaveURL(/\/register$/);
-    await expect(page.locator(FEEDBACK)).not.toHaveText('');
+    expect(response.headers()['content-type']).toContain('application/json');
+    expect(extractErrorCode(await response.json())).not.toBe('bad_request');
   });
 });

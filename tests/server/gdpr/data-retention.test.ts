@@ -111,11 +111,11 @@ describe('DataRetentionService', () => {
   });
 
   /** The page is what customers agreed to: the job has to do what it says. */
-  it('matches the periods published in the privacy policy', async () => {
+  it('is the policy the privacy page prints', async () => {
     const policyPage = await readFile(join(PROJECT_ROOT, 'src/app/legal/privacy/page.tsx'), 'utf8');
 
-    expect(policyPage).toContain(`Conversazioni: ${RETENTION_POLICY.conversationsMonths} mesi`);
-    expect(policyPage).toContain(`Vocali audio: ${RETENTION_POLICY.voiceDays} giorni`);
-    expect(policyPage).toContain(`Log tecnici: ${RETENTION_POLICY.technicalLogsMonths} mesi`);
+    for (const period of Object.keys(RETENTION_POLICY)) {
+      expect(policyPage).toContain(`RETENTION_POLICY.${period}`);
+    }
   });
 });

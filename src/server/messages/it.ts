@@ -52,7 +52,6 @@ export const italianMessages: CustomerMessages = {
     slotTaken:
       'Mi spiace, quell’orario non è più disponibile. Scrivimi di nuovo il servizio e ne cerco un altro.',
   },
-  confirmationFollows: 'Ti arriva anche una conferma scritta qui.',
   dropped: 'Nessun problema, non è cambiato nulla.',
   appointmentNotFound:
     'Non trovo appuntamenti futuri collegati a questo numero. Ho chiesto al team di controllare: ti scrivono qui.',

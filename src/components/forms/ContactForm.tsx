@@ -1,151 +1,123 @@
 'use client';
 
-import { FormFeedback } from '@/components/forms/FormFeedback';
-import { useApiForm } from '@/components/forms/useApiForm';
+import { FormFeedback } from './FormFeedback';
+import { useApiForm } from './useApiForm';
 
 const TOPICS = [
-  { value: 'sales', label: 'Voglio provare Ambrogio' },
-  { value: 'support', label: 'Ho bisogno di supporto' },
-  { value: 'agency', label: "Sono un'agenzia / partner" },
-  { value: 'press', label: 'Stampa / media' },
-  { value: 'other', label: 'Altro' },
+  { value: 'support', label: 'I need help' },
+  { value: 'sales', label: 'I want to use it for my business' },
+  { value: 'agency', label: 'I want to offer it to my clients' },
+  { value: 'press', label: 'I am writing about it' },
+  { value: 'other', label: 'Something else' },
 ] as const;
 
 export function ContactForm() {
   const { state, onSubmit } = useApiForm({
     endpoint: '/api/contact',
-    successMessage: 'Messaggio inviato. Ti rispondiamo entro un giorno lavorativo.',
+    successMessage: 'Sent. The answer will come to the address you gave us.',
     buildBody: (formData) => ({
       name: String(formData.get('name') ?? ''),
       email: String(formData.get('email') ?? ''),
-      // Lo schema accetta `null`, non la stringa vuota che il form invierebbe.
-      company: formData.get('company') ? String(formData.get('company')) : null,
+      company: String(formData.get('company') ?? '').trim() || null,
       topic: String(formData.get('topic') ?? ''),
       message: String(formData.get('message') ?? ''),
-      // Una checkbox invia la stringa "on"; lo schema pretende `z.literal(true)`.
       consent: formData.get('consent') === 'on',
     }),
   });
-
-  const isSubmitting = state.status === 'submitting';
+  const isSending = state.status === 'submitting';
 
   return (
-    <form onSubmit={onSubmit} className="card card-padded stack stack-5" noValidate>
-      <FormFeedback state={state} id="contact-form-errors" />
+    <form onSubmit={onSubmit} noValidate>
+      <fieldset disabled={isSending} className="stack">
+        <FormFeedback state={state} id="contact-feedback" />
 
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: '1fr 1fr',
-          gap: 'var(--space-4)',
-        }}
-      >
+        <div className="field-pair">
+          <div className="field">
+            <label htmlFor="name" className="label">
+              Name
+            </label>
+            <input
+              id="name"
+              name="name"
+              type="text"
+              autoComplete="name"
+              required
+              maxLength={120}
+              className="input"
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="email" className="label">
+              Email
+            </label>
+            <input
+              id="email"
+              name="email"
+              type="email"
+              autoComplete="email"
+              required
+              maxLength={254}
+              className="input"
+            />
+          </div>
+        </div>
+
+        <div className="field-pair">
+          <div className="field">
+            <label htmlFor="company" className="label">
+              Business, if you have one
+            </label>
+            <input
+              id="company"
+              name="company"
+              type="text"
+              autoComplete="organization"
+              maxLength={160}
+              className="input"
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="topic" className="label">
+              What is it about?
+            </label>
+            <select id="topic" name="topic" required className="select" defaultValue="support">
+              {TOPICS.map((topic) => (
+                <option key={topic.value} value={topic.value}>
+                  {topic.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
         <div className="field">
-          <label htmlFor="name" className="label">
-            Nome
+          <label htmlFor="message" className="label">
+            Message
           </label>
-          <input
-            id="name"
-            name="name"
-            type="text"
+          <textarea
+            id="message"
+            name="message"
+            rows={7}
             required
-            maxLength={120}
-            autoComplete="name"
-            className="input"
-            placeholder="Mario Rossi"
-            disabled={isSubmitting}
+            maxLength={5000}
+            className="textarea"
           />
         </div>
-        <div className="field">
-          <label htmlFor="email" className="label">
-            Email
-          </label>
-          <input
-            id="email"
-            name="email"
-            type="email"
-            required
-            maxLength={254}
-            autoComplete="email"
-            className="input"
-            placeholder="mario@studio.it"
-            disabled={isSubmitting}
-          />
+
+        <label className="choice">
+          <input type="checkbox" name="consent" required />
+          <span>
+            You may keep my details to answer me, as the <a href="/legal/privacy">privacy policy</a>{' '}
+            says.
+          </span>
+        </label>
+
+        <div>
+          <button type="submit" className="button">
+            {isSending ? 'Sending' : 'Send'}
+          </button>
         </div>
-      </div>
-
-      <div className="field">
-        <label htmlFor="company" className="label">
-          Studio o azienda
-        </label>
-        <input
-          id="company"
-          name="company"
-          type="text"
-          maxLength={160}
-          autoComplete="organization"
-          className="input"
-          disabled={isSubmitting}
-        />
-      </div>
-
-      <div className="field">
-        <label htmlFor="topic" className="label">
-          Di cosa vuoi parlare?
-        </label>
-        <select
-          id="topic"
-          name="topic"
-          required
-          className="select"
-          defaultValue=""
-          disabled={isSubmitting}
-        >
-          <option value="" disabled>
-            Seleziona
-          </option>
-          {TOPICS.map((topic) => (
-            <option key={topic.value} value={topic.value}>
-              {topic.label}
-            </option>
-          ))}
-        </select>
-      </div>
-
-      <div className="field">
-        <label htmlFor="message" className="label">
-          Messaggio
-        </label>
-        <textarea
-          id="message"
-          name="message"
-          required
-          maxLength={5000}
-          rows={6}
-          className="textarea"
-          placeholder="Raccontaci."
-          disabled={isSubmitting}
-        />
-      </div>
-
-      <div className="row" style={{ gap: 'var(--space-2)', alignItems: 'flex-start' }}>
-        <input id="consent" name="consent" type="checkbox" required disabled={isSubmitting} />
-        <label
-          htmlFor="consent"
-          className="muted"
-          style={{ fontSize: 'var(--text-sm)', lineHeight: 1.5 }}
-        >
-          Acconsento al trattamento dei dati per finalità di contatto come descritto nella{' '}
-          <a href="/legal/privacy" className="btn-link">
-            privacy policy
-          </a>
-          .
-        </label>
-      </div>
-
-      <button type="submit" className="btn btn-primary btn-lg" disabled={isSubmitting}>
-        {isSubmitting ? 'Invio in corso…' : 'Invia messaggio'}
-      </button>
+      </fieldset>
     </form>
   );
 }

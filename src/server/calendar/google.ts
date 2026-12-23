@@ -62,9 +62,7 @@ type GoogleCalendarProviderOptions = {
   }) => Promise<void>;
 };
 
-// I tipi `GoogleOAuthTokenResponse`, `GoogleFreeBusyResponse`,
-// `GoogleCalendarEventResponse` sono definiti in
-// `@/lib/external-schemas/google` e validati con Zod a runtime.
+// The answer types live in `@/lib/external-schemas/google`, validated by Zod.
 
 export class GoogleCalendarProvider {
   private readonly fetcher: Fetcher;
@@ -323,7 +321,7 @@ function googleCalendarEventBody(input: GoogleCalendarEventInput): Record<string
     },
     extendedProperties: {
       private: {
-        source: 'ambrogio.ai',
+        source: 'whatsapp-receptionist',
         tenantId: input.tenantId,
         appointmentId: input.appointmentId,
         customerPhone: input.customerPhone ?? '',
@@ -388,8 +386,7 @@ async function readJson(response: Response): Promise<unknown> {
   }
 
   try {
-    // JSON.parse ritorna `any`; lo trattiamo come `unknown` per forzare
-    // narrowing nei chiamanti (Zod parse o type guards).
+    // JSON.parse returns `any`: `unknown` makes callers narrow it.
     const parsed: unknown = JSON.parse(text);
     return parsed;
   } catch {

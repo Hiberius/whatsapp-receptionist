@@ -1,6 +1,4 @@
-// Fatto da Claude Code l'8 maggio 2026.
-// GDPR Art. 15 — customer-level data export (admin del tenant esporta
-// i dati di un suo cliente finale).
+// GDPR Art. 15: a business exports everything it holds about one customer.
 
 import { type NextRequest } from 'next/server';
 import { z } from 'zod';
@@ -11,8 +9,7 @@ import { createGdprExportService } from '@/server/gdpr/data-export';
 
 export const runtime = 'nodejs';
 
-// Phone in path: accetta cifre (E.164 senza '+') o '+' iniziale; il
-// servizio normalizza a cifre.
+// Digits, with or without a leading '+'. The service normalises them.
 const PhoneParamSchema = z
   .string()
   .min(8)

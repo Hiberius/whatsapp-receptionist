@@ -55,12 +55,13 @@ export type TenantUsageRow = {
 export interface UsageLimitsRepository {
   getTenantPlan(tenantId: string): Promise<UsagePlanKey | null>;
   getCurrentUsage(input: { tenantId: string; metricMonth: string }): Promise<TenantUsageRow | null>;
-  /** The first message a customer sent in a month: it is the one that counts. */
-  firstInboundMessageId(input: {
+  /** Did this customer already write this month, before or besides this message? */
+  hasOtherInboundMessage(input: {
     tenantId: string;
     conversationId: string;
+    messageId: string;
     metricMonth: string;
-  }): Promise<string | null>;
+  }): Promise<boolean>;
   incrementUsage(input: {
     tenantId: string;
     metricMonth: string;
@@ -168,13 +169,14 @@ export class UsageLimitsService {
     now?: Date;
   }): Promise<{ counted: boolean }> {
     const metricMonth = toMetricMonth(input.now ?? new Date());
-    const firstMessageId = await this.repository.firstInboundMessageId({
+    const alreadyCounted = await this.repository.hasOtherInboundMessage({
       tenantId: input.tenantId,
       conversationId: input.conversationId,
+      messageId: input.messageId,
       metricMonth,
     });
 
-    if (firstMessageId !== input.messageId) {
+    if (alreadyCounted) {
       return { counted: false };
     }
 
@@ -302,11 +304,12 @@ export class SupabaseUsageLimitsRepository implements UsageLimitsRepository {
     };
   }
 
-  async firstInboundMessageId(input: {
+  async hasOtherInboundMessage(input: {
     tenantId: string;
     conversationId: string;
+    messageId: string;
     metricMonth: string;
-  }): Promise<string | null> {
+  }): Promise<boolean> {
     const monthStart = new Date(`${input.metricMonth}T00:00:00.000Z`);
     const nextMonth = new Date(monthStart);
     nextMonth.setUTCMonth(nextMonth.getUTCMonth() + 1);
@@ -317,17 +320,16 @@ export class SupabaseUsageLimitsRepository implements UsageLimitsRepository {
       .eq('tenant_id', input.tenantId)
       .eq('conversation_id', input.conversationId)
       .eq('direction', 'inbound')
+      .neq('id', input.messageId)
       .gte('created_at', monthStart.toISOString())
       .lt('created_at', nextMonth.toISOString())
-      .order('created_at', { ascending: true })
-      .order('id', { ascending: true })
       .limit(1);
 
     if (error) {
-      throw toRepositoryError('Failed to find the first message of the month', error);
+      throw toRepositoryError('Failed to look for earlier messages this month', error);
     }
 
-    return (data?.[0]?.id as string | undefined) ?? null;
+    return (data ?? []).length > 0;
   }
 
   async incrementUsage(input: {

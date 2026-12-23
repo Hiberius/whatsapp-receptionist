@@ -1,33 +1,16 @@
-// Fatto da Claude Code il 8 maggio 2026.
-//
-// Type guards e Zod schemas per i payload Stripe utilizzati dal webhook handler.
-//
-// Stripe espone tipi TypeScript completi via il pacchetto `stripe`, ma il
-// payload `event.data.object` è tipizzato come union (`Stripe.Event.Data.Object`)
-// e nei nostri test fixture usiamo letterali JSON. Questi helper permettono di
-// usare type-narrowing runtime (preferito) o, in casi limitati, validazione Zod
-// dei campi che leggiamo davvero.
-//
-// Convenzione: ogni guard verifica solo il discriminante `object` e l'esistenza
-// del campo `id`. Stripe non cambia la struttura di questi campi, quindi è
-// sicuro narrowing senza Zod completo.
+// Runtime guards for the Stripe objects handled by the webhook. Each guard
+// checks the `object` discriminator and the `id`, two fields Stripe never
+// changes, so the SDK types can be trusted afterwards.
 
 import { z } from 'zod';
 import type Stripe from 'stripe';
 
-/**
- * Verifica che `value` sia un oggetto plain (non null, non array).
- */
+/** A plain object: not null, not an array. */
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/**
- * Type guard per Stripe Checkout Session.
- *
- * Verifica `object === 'checkout.session'` e l'esistenza di `id` come stringa.
- * Stripe garantisce questi campi su ogni evento `checkout.session.*`.
- */
+/** True for a Checkout Session. */
 export function isStripeCheckoutSession(value: unknown): value is Stripe.Checkout.Session {
   return (
     isPlainObject(value) && value.object === 'checkout.session' && typeof value.id === 'string'
@@ -55,10 +38,7 @@ export function isStripeCustomer(value: unknown): value is Stripe.Customer {
   return isPlainObject(value) && value.object === 'customer' && typeof value.id === 'string';
 }
 
-/**
- * Schema generico per il discriminante `object` su un payload Stripe.
- * Utile per peek-and-route prima di eseguire un guard più specifico.
- */
+/** Reads `object` before choosing a more specific guard. */
 export const StripeObjectDiscriminatorSchema = z
   .object({
     object: z.string().optional(),
@@ -69,21 +49,13 @@ export const StripeObjectDiscriminatorSchema = z
 
 export type StripeObjectDiscriminator = z.infer<typeof StripeObjectDiscriminatorSchema>;
 
-/**
- * Estrae il discriminante `object` da un payload Stripe sconosciuto.
- * Ritorna `null` se il payload non è oggetto.
- */
+/** The `object` discriminator of an unknown payload, or `null`. */
 export function readStripeObjectDiscriminator(value: unknown): StripeObjectDiscriminator | null {
   const result = StripeObjectDiscriminatorSchema.safeParse(value);
   return result.success ? result.data : null;
 }
 
-/**
- * Schema Zod per serializzare un Stripe.Event in `Record<string, unknown>`.
- *
- * Usato dal webhook handler per il payload archiviato in `webhook_events.payload`.
- * Garantisce a runtime che il valore sia un oggetto serializzabile in JSON.
- */
+/** Shape of the event stored in `webhook_events.payload`. */
 export const StripeEventEnvelopeSchema = z
   .object({
     id: z.string(),
@@ -99,14 +71,7 @@ export const StripeEventEnvelopeSchema = z
 
 export type StripeEventEnvelope = z.infer<typeof StripeEventEnvelopeSchema>;
 
-/**
- * Serializza un Stripe.Event come `Record<string, unknown>` per persistenza.
- *
- * Stripe.Event è un tipo TypeScript ricco (con union su `data.object`) che
- * non si converte direttamente al type `Record<string, unknown>` richiesto
- * dalla repository. Questa funzione applica una validazione Zod runtime e
- * ritorna un record sicuro.
- */
+/** A Stripe event as a plain JSON record, ready to be stored. */
 export function toEventPayload(event: Stripe.Event): Record<string, unknown> {
   const result = StripeEventEnvelopeSchema.safeParse(event);
 
@@ -114,8 +79,7 @@ export function toEventPayload(event: Stripe.Event): Record<string, unknown> {
     return result.data as Record<string, unknown>;
   }
 
-  // Fallback: l'envelope è atipico (raro). Salviamo un payload minimale
-  // mantenendo l'invariante "Record<string, unknown>".
+  // An envelope we do not recognise: keep the minimum, still as a record.
   return {
     id: event.id,
     object: 'event',

@@ -1,7 +1,4 @@
-// Fatto da Claude Code l'8 maggio 2026.
-// GDPR Art. 17 — customer-level deletion immediata.
-//
-// L'admin del tenant cancella tutti i dati del cliente finale (no grace).
+// GDPR Art. 17: a business erases one customer, immediately.
 
 import { type NextRequest } from 'next/server';
 import { z } from 'zod';

@@ -34,8 +34,7 @@ export type ProcessWhatsAppWebhookResult = {
 
 export class WhatsAppWebhookService {
   private readonly autoReplyService: WhatsAppAutoReplyService;
-  // Fatto da Claude Code 2026-04-27: usage limits opzionale per conteggio
-  // conversazioni mensili. I test esistenti continuano a passare null.
+  // Optional: counts this month's conversations. Tests can pass null.
   private readonly usageLimits: UsageLimitsService | null;
 
   constructor(
@@ -50,7 +49,7 @@ export class WhatsAppWebhookService {
     this.autoReplyService =
       options.autoReplyService ??
       new WhatsAppAutoReplyService(this.repository, {
-        autoReplyEnabled: options.autoReplyEnabled ?? env.AMBROGIO_AI_AUTOREPLY_ENABLED,
+        autoReplyEnabled: options.autoReplyEnabled ?? env.AI_AUTOREPLY_ENABLED,
         ...(options.replyOrchestrator !== undefined
           ? { replyOrchestrator: options.replyOrchestrator }
           : {}),

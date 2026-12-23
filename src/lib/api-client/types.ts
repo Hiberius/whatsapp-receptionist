@@ -1,7 +1,5 @@
-// Fatto da Claude Code il 27 aprile 2026.
-//
-// Tipi envelope per le risposte JSON. Allineate a `src/lib/api/json.ts` che
-// emette { ok: true, data } | { ok: false, error: { code, message } }.
+// The JSON envelope written by `src/lib/api/json.ts`:
+// { ok: true, data } | { ok: false, error: { code, message } }.
 
 import { z } from 'zod';
 
@@ -26,10 +24,7 @@ export const ApiErrorEnvelopeSchema = z.object({
   }),
 });
 
-/**
- * Errore tipizzato lanciato da `apiFetch`. Espone codice, status HTTP e
- * messaggio cosi' i consumer possono distinguere errori utente vs server.
- */
+/** What `apiFetch` throws. The status tells a user mistake from a server fault. */
 export class ApiError extends Error {
   readonly code: ApiErrorCode;
   readonly status: number;

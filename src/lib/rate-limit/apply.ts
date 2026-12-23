@@ -10,10 +10,7 @@ import {
   type RateLimitPolicyKey,
 } from '@/lib/rate-limit/policies';
 
-/**
- * Esito decisionale ritornato dal helper, utile a chi vuole leggere
- * la decisione invece di affidarsi solo all'eccezione su denial.
- */
+/** The decision, for callers that want more than an exception on refusal. */
 export type RateLimitDecision = {
   allowed: boolean;
   remaining: number;
@@ -21,12 +18,7 @@ export type RateLimitDecision = {
   retryAfter: number;
 };
 
-/**
- * Identificatore della richiesta da rate-limitare.
- *
- * Si distinguono diversi `kind` per evitare collisioni di chiave
- * tra utenti diversi che condividono la stessa policy.
- */
+/** Who is being limited. The `kind` keeps an email and an IP from sharing a key. */
 export type RateLimitIdentifier =
   | { kind: 'ip'; value: string }
   | { kind: 'userId'; value: string }
@@ -35,24 +27,18 @@ export type RateLimitIdentifier =
   | { kind: 'custom'; value: string };
 
 /**
- * Cache per gli istanze Upstash riusabili (una per policy).
- *
- * `null` significa "Upstash non configurato in env" (fallback memoria),
- * `undefined` significa "non ancora valutato".
+ * One Upstash limiter per policy. `null` means Upstash is not configured and
+ * memory is used, `undefined` means not checked yet.
  */
 const upstashLimiterByPolicy = new Map<RateLimitPolicyKey, Ratelimit | null>();
 const memoryLimiterByPolicy = new Map<RateLimitPolicyKey, MemoryRateLimiter>();
 
 /**
- * Verifica se la richiesta puo' procedere secondo la policy specificata.
+ * Lets a request through, or throws `AppError('rate_limited')`, which becomes a
+ * 429 with a `Retry-After` header.
  *
- * In caso di rifiuto lancia `AppError('rate_limited')` con `expose: true`,
- * cosi' la response API restituisce 429 con messaggio mostrabile e l'header
- * `Retry-After` puo' essere derivato da `retryAfter`.
- *
- * @param policyKey  Chiave nominata definita in `RATE_LIMIT_POLICIES`.
- * @param identifier Identificatore della richiesta (ip, userId, tenantId, email o custom).
- * @returns Decisione strutturata in caso di richiesta consentita.
+ * @param policyKey A policy from `RATE_LIMIT_POLICIES`.
+ * @param identifier Who is asking: IP, user, business, email or a custom key.
  */
 export async function applyRateLimit(
   policyKey: RateLimitPolicyKey,
@@ -93,16 +79,14 @@ export async function applyRateLimit(
   return decision;
 }
 
-/**
- * Reset interno per i test che istanziano piu' policy nello stesso processo.
- */
+/** For tests that run several policies in one process. */
 export function resetRateLimitCachesForTests(): void {
   upstashLimiterByPolicy.clear();
   memoryLimiterByPolicy.clear();
 }
 
 function buildKey(policyKey: RateLimitPolicyKey, identifier: RateLimitIdentifier): string {
-  return `ambrogio:ratelimit:${policyKey}:${identifier.kind}:${identifier.value}`;
+  return `receptionist:ratelimit:${policyKey}:${identifier.kind}:${identifier.value}`;
 }
 
 function getUpstashLimiter(
@@ -124,7 +108,7 @@ function getUpstashLimiter(
       token: env.UPSTASH_REDIS_REST_TOKEN,
     }),
     limiter: Ratelimit.slidingWindow(policy.limit, `${policy.window} s`),
-    prefix: `ambrogio:ratelimit:${policyKey}`,
+    prefix: `receptionist:ratelimit:${policyKey}`,
   });
 
   upstashLimiterByPolicy.set(policyKey, limiter);

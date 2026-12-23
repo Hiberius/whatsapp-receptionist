@@ -49,6 +49,20 @@ describe('buildContentSecurityPolicy', () => {
     expect(csp).toContain('upgrade-insecure-requests');
   });
 
+  it('relaxes the policy for `next dev` and nowhere else', () => {
+    const development = buildContentSecurityPolicy('n', true);
+    const production = buildContentSecurityPolicy('n', false);
+
+    // Module evaluation, hot reload over a plain websocket, plain http.
+    expect(development).toContain("'unsafe-eval'");
+    expect(development).toMatch(/connect-src[^;]* ws:/);
+    expect(development).not.toContain('upgrade-insecure-requests');
+
+    expect(production).not.toContain("'unsafe-eval'");
+    expect(production).not.toContain('ws:');
+    expect(production).toContain('upgrade-insecure-requests');
+  });
+
   it('whitelists every external API origin in connect-src', () => {
     const csp = buildContentSecurityPolicy('n');
     const connectDirective = csp

@@ -1,20 +1,14 @@
 /**
- * Escalation a operatore umano.
+ * Handing a conversation over to a person. Three effects, most important first:
  *
- * Tre effetti, in quest'ordine e con priorita' decrescente:
- * 1. `conversations.status = 'escalated'` — l'unico effetto che deve riuscire;
- * 2. avviso WhatsApp al cliente — in un momento sensibile il silenzio e' il danno peggiore;
- * 3. email all'indirizzo `tenant_config.human_escalation_email`, con abbastanza
- *    contesto da poter agire senza aprire la dashboard.
+ * 1. `conversations.status = 'escalated'`, the only one that has to succeed;
+ * 2. a WhatsApp message to the customer, because silence is the worst answer at
+ *    a delicate moment;
+ * 3. an email to `tenant_config.human_escalation_email`, with enough context to
+ *    act without opening the dashboard.
  *
- * 2 e 3 sono effetti collaterali: se falliscono vengono loggati e assorbiti.
- * Una escalation registrata e non notificata resta recuperabile dall'inbox;
- * una escalation non registrata e' persa per sempre.
- *
- * L'email viene composta qui e non in `notifications/email-templates.ts` perche'
- * il suo corpo dipende da cosa e' realmente successo (se il cliente ha gia'
- * ricevuto una risposta, se l'avviso e' partito): e' un rendering condizionale
- * sull'esito, non un template statico.
+ * If 2 or 3 fail they are logged and the handoff stands: it can still be found
+ * in the inbox. A handoff that was never recorded is lost for good.
  */
 
 import { z } from 'zod';
@@ -70,10 +64,7 @@ export const escalateConversationInputSchema = z
       'human_handoff_intent',
       'ai_requested_handoff',
     ]),
-    /**
-     * `true` quando l'auto-reply ha gia' accodato un messaggio per il cliente:
-     * in quel caso l'avviso di escalation sarebbe un secondo messaggio ravvicinato.
-     */
+    /** `true` when a reply is already on its way: a second message would be too much. */
     aiReplied: z.boolean(),
     /** Tenant locale: used when the message does not reveal the customer's language. */
     locale: z.string().optional(),
@@ -97,10 +88,7 @@ export type EscalationResult = {
   email: EscalationNotificationOutcome;
 };
 
-/**
- * Porta usata dai chiamanti (auto-reply WhatsApp e futuri canali).
- * Serve a tenere fuori dai loro test la classe concreta, che ha stato privato.
- */
+/** What callers depend on, so their tests do not need the concrete class. */
 export interface ConversationEscalator {
   escalate(input: EscalateConversationInput): Promise<EscalationResult>;
 }
@@ -125,7 +113,7 @@ export interface EscalationRepository {
     tenantId: string;
     conversationId: string;
   }): Promise<EscalationConversationSnapshot | null>;
-  /** Ritorna `false` quando nessuna riga e' transitata (conversazione gia' escalated). */
+  /** `false` when no row changed: the conversation was already handed over. */
   markConversationEscalated(input: {
     tenantId: string;
     conversationId: string;
@@ -135,9 +123,8 @@ export interface EscalationRepository {
 }
 
 /**
- * Sottoinsieme del repository WhatsApp necessario per avvisare il cliente.
- * Strutturalmente compatibile con `WhatsAppAutoReplyRepository`, cosi' il
- * chiamante puo' passare il repository che ha gia' in mano.
+ * The part of the WhatsApp repository needed to write to the customer. The
+ * repository used for automatic replies fits, so callers can pass it as it is.
  */
 export interface EscalationCustomerNotifier {
   insertOutboundMessage(input: InsertOutboundMessageInput): Promise<InsertOutboundMessageResult>;
@@ -201,7 +188,7 @@ const PAUSED_NOTE =
 const BRAND_TEAL = '#0d766e';
 const BRAND_MUTED = '#5e6b64';
 
-// ---------- Servizio ----------
+// ---------- Service ----------
 
 export class EscalationService implements ConversationEscalator {
   constructor(private readonly deps: EscalationServiceDependencies) {}
@@ -236,9 +223,9 @@ export class EscalationService implements ConversationEscalator {
     }
 
     const escalatedAt = this.deps.now();
-    // La `neq('status','escalated')` nel repository e' la vera barriera contro
-    // due webhook concorrenti sulla stessa conversazione: la lettura sopra
-    // intercetta solo il caso non concorrente.
+    // The real guard against two webhooks arriving together is the
+    // `neq('status','escalated')` in the repository. The read above only covers
+    // the case where they arrive one after the other.
     const transitioned = await this.deps.repository.markConversationEscalated({
       tenantId: input.tenantId,
       conversationId: input.conversationId,
@@ -597,7 +584,7 @@ function parseInput(input: EscalateConversationInput): EscalateConversationInput
   return parsed.data;
 }
 
-/** Il numero cliente non e' coperto dai path di redazione Pino sotto questo nome. */
+/** The log redaction does not know the customer's number under this name. */
 function maskIdentifier(identifier: string): string {
   return identifier.length <= 4 ? '***' : `***${identifier.slice(-4)}`;
 }

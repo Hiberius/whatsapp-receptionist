@@ -1,20 +1,12 @@
-// Fatto da Claude Code il 27 aprile 2026.
-//
-// Invio manuale operatore dall'inbox. Step 3 dell'handoff Codex.
-//
-// Vincoli applicati upfront (prima di accodare nel worker outbox):
-// - solo owner/admin del tenant possono inviare;
-// - conversazione deve esistere ed essere tenant-scoped;
-// - se il customer e' opted-out, non si invia;
-// - canale supportato in MVP: solo WhatsApp;
-// - free-form solo dentro la customer service window 24h dall'ultimo
-//   messaggio inbound. Fuori finestra il template manuale NON e' ancora
-//   supportato (i template reali devono essere approvati prima);
-// - lunghezza testo allineata al limite WhatsApp text body (4096 char);
-// - external_id sempre unico per evitare doppi invii in caso di doppio click.
-//
-// Sender_type del messaggio inserito: 'human' (gia' previsto dal check
-// constraint su public.messages).
+// A person writes to a customer from the inbox. Checked before anything is
+// queued:
+// - only an owner or an admin of the business can write;
+// - the conversation belongs to that business and is on WhatsApp;
+// - the customer has not opted out;
+// - the customer wrote in the last 24 hours. After that WhatsApp only accepts
+//   approved templates, which cannot be sent from here yet;
+// - the text fits in a WhatsApp message (4096 characters).
+// Each send gets its own external id, so a double click does not write twice.
 
 import { randomUUID } from 'node:crypto';
 
@@ -99,6 +91,8 @@ export interface OperatorMessagesRepository {
   }): Promise<boolean>;
   insertOperatorMessage(input: OperatorMessageInsertInput): Promise<OperatorMessageInsertResult>;
   enqueueOutboundMessage(input: OperatorOutboxEnqueueInput): Promise<OperatorOutboxEnqueueResult>;
+  /** A person is answering: the customer stops waiting and the assistant stays quiet. */
+  takeOver(input: { tenantId: string; conversationId: string }): Promise<void>;
   recordAuditLog(input: OperatorAuditLogInput): Promise<void>;
 }
 
@@ -191,6 +185,12 @@ export class OperatorMessagesService {
           conversationId: conversation.conversationId,
         },
       },
+    });
+
+    // Otherwise the assistant would answer the customer's next message too.
+    await this.repository.takeOver({
+      tenantId: conversation.tenantId,
+      conversationId: conversation.conversationId,
     });
 
     await this.repository.recordAuditLog({
@@ -343,6 +343,18 @@ export class SupabaseOperatorMessagesRepository implements OperatorMessagesRepos
       jobId: String(data.id),
       created: true,
     };
+  }
+
+  async takeOver(input: { tenantId: string; conversationId: string }): Promise<void> {
+    const { error } = await this.supabase
+      .from('conversations')
+      .update({ status: 'active', ai_enabled: false, updated_at: new Date().toISOString() })
+      .eq('tenant_id', input.tenantId)
+      .eq('id', input.conversationId);
+
+    if (error) {
+      throw toRepositoryError('Failed to take over the conversation', error);
+    }
   }
 
   async recordAuditLog(input: OperatorAuditLogInput): Promise<void> {

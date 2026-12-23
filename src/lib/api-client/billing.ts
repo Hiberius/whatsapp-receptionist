@@ -1,7 +1,4 @@
-// Fatto da Claude Code il 27 aprile 2026.
-//
-// Client tipizzato per /api/billing/*. Schemi Zod allineati a
-// `src/server/billing/stripe-billing.ts`.
+// Typed client for /api/billing/*. Schemas follow `src/server/billing/stripe-billing.ts`.
 
 import { z } from 'zod';
 

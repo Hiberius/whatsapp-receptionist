@@ -108,8 +108,7 @@ async function readJson(response: Response): Promise<unknown> {
   }
 
   try {
-    // JSON.parse ritorna `any`; lo trattiamo come `unknown` per forzare
-    // narrowing nei chiamanti (Zod parse o type guards).
+    // JSON.parse returns `any`: `unknown` makes callers narrow it.
     const parsed: unknown = JSON.parse(text);
     return parsed;
   } catch {

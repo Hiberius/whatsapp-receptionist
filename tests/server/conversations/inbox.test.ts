@@ -33,6 +33,15 @@ describe('ConversationInboxService', () => {
     });
   });
 
+  it('counts the conversations that wait for a person', async () => {
+    const repository = new FakeConversationInboxRepository();
+    repository.conversations.push(conversationRecord({ id: 'waiting', status: 'escalated' }));
+
+    await expect(
+      new ConversationInboxService(repository).countWaiting({ session: memberSession() }),
+    ).resolves.toBe(1);
+  });
+
   it('loads conversation detail with normalized message metadata', async () => {
     const service = new ConversationInboxService(new FakeConversationInboxRepository());
 
@@ -149,6 +158,10 @@ class FakeConversationInboxRepository implements ConversationInboxRepository {
   ];
   readonly auditLogs: Array<Parameters<ConversationInboxRepository['recordAuditLog']>[0]> = [];
 
+  async countWaiting(): Promise<number> {
+    return this.conversations.filter(({ status }) => status === 'escalated').length;
+  }
+
   async listConversations(input: {
     tenantId: string;
     filters: Parameters<ConversationInboxRepository['listConversations']>[0]['filters'];
@@ -252,6 +265,8 @@ function conversationRecord(overrides: Partial<ConversationSummary> = {}): Conve
     metadata: {},
     createdAt: '2026-04-26T08:00:00.000Z',
     updatedAt: '2026-04-26T09:00:00.000Z',
+    latestMessage: null,
+    latestCustomerMessage: null,
     ...overrides,
   };
 }

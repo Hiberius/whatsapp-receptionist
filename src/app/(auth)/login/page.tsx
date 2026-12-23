@@ -4,49 +4,36 @@ import Link from 'next/link';
 import { LoginForm } from '@/components/auth/LoginForm';
 
 export const metadata: Metadata = {
-  title: 'Accedi · Ambrogio.ai',
-  description: 'Accedi al tuo account Ambrogio.ai',
+  title: 'Sign in',
   robots: { index: false, follow: false },
 };
 
-export default function LoginPage() {
+/** Codes set by `/auth/callback` when a link does not work. */
+const LINK_PROBLEMS: Readonly<Record<string, string>> = {
+  invalid_link: 'That link has expired or was already used. Ask for a new one.',
+  incomplete_link: 'That link is incomplete. Open it from the email, or ask for a new one.',
+};
+
+export default async function LoginPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const { error } = await searchParams;
+  const problem = typeof error === 'string' ? LINK_PROBLEMS[error] : undefined;
+
   return (
-    <div className="stack stack-6">
-      <div className="stack stack-2">
-        <h1 style={{ fontSize: 'var(--text-3xl)' }}>Bentornato</h1>
-        <p className="muted">
-          Inserisci la tua email e ti mandiamo un link sicuro per accedere. Niente password da
-          ricordare.
+    <div className="stack stack-loose">
+      <h1>Sign in</h1>
+      {problem ? (
+        <p className="notice notice-call" role="alert">
+          {problem}
         </p>
-      </div>
-
+      ) : null}
       <LoginForm />
-
-      <div
-        className="stack stack-3"
-        style={{
-          paddingTop: 'var(--space-6)',
-          borderTop: '1px solid var(--color-border)',
-        }}
-      >
-        <p style={{ fontSize: 'var(--text-sm)', color: 'var(--color-text-secondary)' }}>
-          Non hai ancora un account?{' '}
-          <Link href="/register" className="btn-link">
-            Crea il tuo studio
-          </Link>
-        </p>
-        <p className="muted" style={{ fontSize: 'var(--text-xs)' }}>
-          Cliccando su &quot;Invia link&quot; accetti i{' '}
-          <Link href="/legal/terms" className="btn-link">
-            termini di servizio
-          </Link>{' '}
-          e la{' '}
-          <Link href="/legal/privacy" className="btn-link">
-            privacy policy
-          </Link>
-          .
-        </p>
-      </div>
+      <p>
+        No account yet? <Link href="/register">Create one</Link>
+      </p>
     </div>
   );
 }

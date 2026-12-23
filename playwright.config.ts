@@ -1,36 +1,23 @@
 import { defineConfig, devices } from '@playwright/test';
 
 /**
- * Configurazione E2E.
- *
- * Vincolo di progetto: la suite deve girare in CI senza credenziali reali di
- * Supabase, Stripe o WhatsApp. Le asserzioni verificano quindi redirect, forma
- * della richiesta e feedback in interfaccia — mai l'esito di un'operazione che
- * dipende da un servizio esterno. Un E2E che pretende segreti di produzione non
- * viene mai eseguito e smette di essere un segnale.
+ * Browser tests. They run without real credentials, so that anybody can run
+ * them: they check redirects, what the forms send and what people read, never
+ * the outcome of a call to an outside service.
  */
 
 const PORT = Number(process.env['E2E_PORT'] ?? 3100);
 
-/**
- * Se valorizzata, la suite gira contro un'istanza già in piedi (preview,
- * staging) e Playwright non avvia nulla.
- */
+/** Set it to test an instance that is already running. */
 const EXTERNAL_BASE_URL = process.env['E2E_BASE_URL'];
 const BASE_URL = EXTERNAL_BASE_URL ?? `http://127.0.0.1:${PORT}`;
 
 const isCI = process.env['CI'] !== undefined && process.env['CI'] !== '';
 
 /**
- * Gli stessi segnaposto del job `build` in `.github/workflows/ci.yml`, con
- * un'unica differenza deliberata: qui NON impostiamo `UPSTASH_REDIS_REST_URL` /
- * `UPSTASH_REDIS_REST_TOKEN`.
- *
- * Con Upstash configurato, `applyRateLimit` costruisce un client REST e apre una
- * connessione verso l'host segnaposto a ogni richiesta API: in CI significa
- * attese di rete e fallimenti non deterministici su ogni submit di form.
- * Lasciandole vuote, `src/lib/rate-limit/apply.ts` ricade sul `MemoryRateLimiter`
- * in-process — stessa policy, zero rete, esito ripetibile.
+ * The placeholders of the `build` job in `.github/workflows/ci.yml`, without
+ * Upstash: with it every form would wait for a host that does not exist. Without
+ * it, rate limiting counts in memory with the same policy.
  */
 const PLACEHOLDER_ENV: Record<string, string> = {
   NEXT_TELEMETRY_DISABLED: '1',
@@ -55,13 +42,10 @@ export default defineConfig({
   outputDir: './test-results',
   fullyParallel: true,
   forbidOnly: isCI,
-  // Un solo retry: serve a coprire il rumore di rete/avvio, non a nascondere un
-  // test instabile. Due esecuzioni restano sotto le soglie di rate limit delle
-  // route pubbliche (5 tentativi per IP).
+  // One retry covers a slow start, not a flaky test. Two runs also stay under the
+  // rate limit of the public routes.
   retries: isCI ? 1 : 0,
-  // Worker singolo in CI: il rate limiter di fallback è in-process, quindi le
-  // richieste concorrenti condividono lo stesso contatore. Serializzando, il
-  // budget per IP resta prevedibile. In locale si lascia decidere a Playwright.
+  // The rate limiter counts in memory, so in CI the tests take turns.
   ...(isCI ? { workers: 1 } : {}),
   timeout: 60_000,
   expect: { timeout: 10_000 },
@@ -70,8 +54,8 @@ export default defineConfig({
     : [['list'], ['html', { open: 'never' }]],
   use: {
     baseURL: BASE_URL,
-    locale: 'it-IT',
-    timezoneId: 'Europe/Rome',
+    locale: 'en-US',
+    timezoneId: 'America/New_York',
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
     video: 'off',
@@ -82,9 +66,7 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'] },
     },
   ],
-  // La suite gira contro una build di produzione, non contro `next dev`: CSP con
-  // nonce, redirect dei guard e output `standalone` sono ciò che va in
-  // produzione, ed è quello che vogliamo verificare.
+  // Against a production build: `next dev` has a looser CSP and other redirects.
   ...(EXTERNAL_BASE_URL === undefined
     ? {
         webServer: {
@@ -92,7 +74,7 @@ export default defineConfig({
           url: BASE_URL,
           env: PLACEHOLDER_ENV,
           reuseExistingServer: !isCI,
-          // Copre `next build` + avvio a freddo su un runner CI.
+          // Enough for `next build` on a CI runner.
           timeout: 420_000,
           stdout: 'pipe' as const,
           stderr: 'pipe' as const,

@@ -2,31 +2,22 @@
 
 import { FormFeedback } from '@/components/forms/FormFeedback';
 import { useApiForm } from '@/components/forms/useApiForm';
-
-const VERTICALS = [
-  { value: 'dental', label: 'Studio dentistico' },
-  { value: 'beauty', label: 'Centro estetico / SPA' },
-  { value: 'fitness', label: 'Palestra / personal trainer' },
-  { value: 'professional', label: 'Studio professionale' },
-  { value: 'other', label: 'Altro' },
-] as const;
+import { BUSINESS_TYPES } from '@/lib/business-types';
 
 export function RegisterForm() {
   const { state, onSubmit } = useApiForm({
     endpoint: '/api/auth/sign-up',
-    successMessage:
-      'Account creato. Ti abbiamo inviato un link di accesso via email: aprilo per completare la configurazione.',
+    successMessage: 'Check your email: the link we sent opens your new account.',
   });
-
-  const isSubmitting = state.status === 'submitting';
+  const isSending = state.status === 'submitting';
 
   return (
-    <form onSubmit={onSubmit} className="stack stack-4" noValidate>
-      <FormFeedback state={state} id="register-form-errors" />
+    <form onSubmit={onSubmit} className="stack" noValidate>
+      <FormFeedback state={state} id="register-feedback" />
 
       <div className="field">
         <label htmlFor="business_name" className="label">
-          Nome studio o azienda
+          Business name
         </label>
         <input
           id="business_name"
@@ -36,15 +27,37 @@ export function RegisterForm() {
           required
           minLength={2}
           maxLength={120}
-          placeholder="Studio Dentistico Rossi"
           className="input"
-          disabled={isSubmitting}
+          disabled={isSending}
         />
       </div>
 
       <div className="field">
+        <label htmlFor="vertical" className="label">
+          What do you do?
+        </label>
+        <select
+          id="vertical"
+          name="vertical"
+          required
+          className="select"
+          defaultValue=""
+          disabled={isSending}
+        >
+          <option value="" disabled>
+            Choose one
+          </option>
+          {BUSINESS_TYPES.map((type) => (
+            <option key={type.value} value={type.value}>
+              {type.label}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <div className="field">
         <label htmlFor="email" className="label">
-          Email di lavoro
+          Email
         </label>
         <input
           id="email"
@@ -54,42 +67,24 @@ export function RegisterForm() {
           inputMode="email"
           required
           maxLength={254}
-          placeholder="info@studio.it"
           className="input"
-          aria-describedby="register-email-helper"
-          disabled={isSubmitting}
+          aria-describedby="email-help"
+          disabled={isSending}
         />
-        <p className="helper" id="register-email-helper">
-          Useremo questa email per l&apos;account principale del tenant.
+        <p className="help" id="email-help">
+          You sign in with this address, through a link. No password.
         </p>
       </div>
 
-      <div className="field">
-        <label htmlFor="vertical" className="label">
-          Settore
-        </label>
-        <select
-          id="vertical"
-          name="vertical"
-          required
-          className="select"
-          defaultValue=""
-          disabled={isSubmitting}
-        >
-          <option value="" disabled>
-            Seleziona il settore
-          </option>
-          {VERTICALS.map((vertical) => (
-            <option key={vertical.value} value={vertical.value}>
-              {vertical.label}
-            </option>
-          ))}
-        </select>
+      <div>
+        <button type="submit" className="button" disabled={isSending}>
+          {isSending ? 'Sending' : 'Create account'}
+        </button>
       </div>
-
-      <button type="submit" className="btn btn-primary btn-lg" disabled={isSubmitting}>
-        {isSubmitting ? 'Creazione in corso…' : 'Crea account'}
-      </button>
+      <p className="help">
+        By creating an account you accept the <a href="/legal/terms">terms</a> and the{' '}
+        <a href="/legal/privacy">privacy policy</a>.
+      </p>
     </form>
   );
 }

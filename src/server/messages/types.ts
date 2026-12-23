@@ -35,8 +35,6 @@ export type CustomerMessages = {
     booked(service: string, when: string): string;
     slotTaken: string;
   };
-  /** Added after a change, only when the written confirmation was really queued. */
-  confirmationFollows: string;
   /** The customer changed their mind before anything happened. */
   dropped: string;
   appointmentNotFound: string;

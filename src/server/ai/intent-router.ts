@@ -47,6 +47,9 @@ const englishWhen =
 const englishAppointment =
   /\b(appointments?|appt|booking|reservation|visit|session|class|lesson|slot|check-?up|cleaning|haircut)\b/;
 
+const englishService =
+  'check-?up|cleaning|filling|whitening|consultation|session|treatment|haircut|trim|massage|facial|class|lesson';
+
 /**
  * The first rule that matches wins, so the order is a priority: "move my Friday
  * appointment" must not be read as a new booking just because it says
@@ -82,6 +85,7 @@ const intentRules: Record<SupportedLanguage, IntentRule[]> = {
       confidence: 0.86,
       signals: [
         /\b(human|real person|actual person|operator|representative|call me back|give me a call|ring me)\b/,
+        /\b(refund|money back|overcharged|charged (?:me )?(?:twice|too much|wrong\w*)|complaint|complain)\b/,
         /\b(speak|talk|chat)\s+(?:to|with)\s+(?:an?|the|your|some)?\s*(?:person|someone|somebody|one|staff|team|manager|receptionist|doctor|dentist|owner)\b/,
       ],
     },
@@ -110,8 +114,18 @@ const intentRules: Record<SupportedLanguage, IntentRule[]> = {
       confidence: 0.8,
       minMatches: 2,
       signals: [
-        /\b(want|need|would like|i'd like|looking for|can i|could i|do you have|have you got|anything|any chance)\b/,
+        /\b(want|need|would like|i'd like|looking for|can i|could i|can you do|could you do|what about|how about|do you have|have you got|anything|any chance)\b/,
         englishWhen,
+      ],
+    },
+    {
+      // "I need a check-up", with no day yet: the booking flow asks for it.
+      intent: 'booking_request',
+      confidence: 0.8,
+      signals: [
+        new RegExp(
+          `\\b(?:need|want|would like|i'd like|looking for)\\s+(?:to (?:have|get)\\s+)?(?:an?|another|my)\\s+(?:[\\w-]+\\s+){0,2}(?:${englishService})\\b`,
+        ),
       ],
     },
   ],
@@ -133,6 +147,11 @@ const intentRules: Record<SupportedLanguage, IntentRule[]> = {
         /\b(cancellare|annullare|annulla|disdire|cancello|annullo|disdico)\b/,
         /\b(appuntamento|prenotazione|visita)\b/,
       ],
+    },
+    {
+      intent: 'human_handoff',
+      confidence: 0.86,
+      signals: [/\b(rimborso|rimborsare|reclamo|lamentela)\b/],
     },
     {
       intent: 'pricing_question',

@@ -1,18 +1,11 @@
 /**
- * Definizione centralizzata delle policy di rate limit dell'applicazione.
- *
- * Ogni policy specifica:
- * - `window`: finestra temporale in **secondi**.
- * - `limit`: numero massimo di richieste consentite in quella finestra.
- *
- * Le policy sono nominate per intent (es. `authLogin`, `onboarding`)
- * cosi' che chi applica un rate limit non si accoppi a numeri magici
- * sparsi nel codebase.
+ * Every rate limit of the app, named after what it protects. `window` is in
+ * seconds, `limit` is how many requests fit in it.
  */
 export type RateLimitPolicy = {
   /** Finestra in secondi. */
   readonly window: number;
-  /** Numero massimo di tentativi nella finestra. */
+  /** Requests allowed in the window. */
   readonly limit: number;
 };
 

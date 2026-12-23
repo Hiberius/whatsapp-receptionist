@@ -157,7 +157,7 @@ describe('BookingBridgeService', () => {
       customerPhone: '393331112233',
       scheduledAt: new Date('2026-04-28T10:00:00.000Z'),
       requireCalendarSync: false,
-      sendConfirmation: true,
+      sendConfirmation: false,
     });
     expect(repository.cleared).toBe(true);
     expect(reply.replyText).toContain('Perfetto, ho prenotato');
@@ -282,7 +282,7 @@ describe('BookingBridgeService', () => {
       appointmentId: 'appointment_1',
       scheduledAt: new Date('2026-04-28T10:00:00.000Z'),
       requireCalendarSync: false,
-      sendConfirmation: true,
+      sendConfirmation: false,
     });
     expect(repository.cleared).toBe(true);
   });
@@ -316,7 +316,7 @@ describe('BookingBridgeService', () => {
       tenantId: 'tenant_1',
       appointmentId: 'appointment_1',
       requireCalendarSync: false,
-      sendCancellation: true,
+      sendCancellation: false,
     });
   });
 

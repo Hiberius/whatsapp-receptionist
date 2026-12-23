@@ -27,7 +27,8 @@ export class BookingConversation {
   state: ConversationBookingState | null = null;
   now = MONDAY_9AM;
   customerName: string | null = null;
-  confirmationQueued = true;
+  /** Messages the booking service sent on top of the replies. */
+  extraMessages = 0;
   private readonly bridge: BookingBridgeService;
   private readonly classifier = new RuleBasedIntentClassifier();
 
@@ -116,7 +117,9 @@ export class BookingConversation {
         serviceId: string;
         customerName: string;
         scheduledAt: Date;
+        sendConfirmation?: boolean;
       }) => {
+        const confirmationQueued = this.countExtra(input.sendConfirmation);
         const appointmentId = `appointment_${this.appointments.length + 1}`;
         this.appointments.push({
           appointmentId,
@@ -127,9 +130,13 @@ export class BookingConversation {
           durationMinutes: 30,
         });
 
-        return { appointmentId, confirmationQueued: this.confirmationQueued };
+        return { appointmentId, confirmationQueued };
       },
-      rescheduleAppointment: async (input: { appointmentId: string; scheduledAt: Date }) => {
+      rescheduleAppointment: async (input: {
+        appointmentId: string;
+        scheduledAt: Date;
+        sendConfirmation?: boolean;
+      }) => {
         const index = this.indexOf(input.appointmentId);
         this.appointments.splice(index, 1, {
           ...this.appointments[index]!,
@@ -138,18 +145,25 @@ export class BookingConversation {
 
         return {
           appointmentId: input.appointmentId,
-          notificationQueued: this.confirmationQueued,
+          notificationQueued: this.countExtra(input.sendConfirmation),
         };
       },
-      cancelAppointment: async (input: { appointmentId: string }) => {
+      cancelAppointment: async (input: { appointmentId: string; sendCancellation?: boolean }) => {
         this.appointments.splice(this.indexOf(input.appointmentId), 1);
 
         return {
           appointmentId: input.appointmentId,
-          notificationQueued: this.confirmationQueued,
+          notificationQueued: this.countExtra(input.sendCancellation),
         };
       },
     };
+  }
+
+  /** The real service sends a template unless it is told not to. */
+  private countExtra(shouldSend = true): boolean {
+    this.extraMessages += shouldSend ? 1 : 0;
+
+    return shouldSend;
   }
 
   private openSlots(input: { serviceId: string; from: Date; to: Date }): BookingSlot[] {

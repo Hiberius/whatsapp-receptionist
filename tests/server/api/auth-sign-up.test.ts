@@ -1,107 +1,85 @@
-// Fatto da Claude Code l'8 maggio 2026.
-// Test del route POST /api/auth/sign-up.
-
 import { type NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { AppError } from '@/lib/errors/app-error';
+import { BUSINESS_TYPES } from '@/lib/business-types';
 import { resetRateLimitCachesForTests } from '@/lib/rate-limit/apply';
-
 import type * as SignUpModule from '@/server/auth/sign-up';
 
-const signUpMock = vi.fn(async () => ({ tenantId: 'tenant_001' }));
+const signUp = vi.fn(async () => ({ sent: true }));
 
-vi.mock('@/server/auth/sign-up', async () => {
-  const actual = await vi.importActual<typeof SignUpModule>('@/server/auth/sign-up');
-  return {
-    ...actual,
-    createSignUpService: vi.fn(() => ({
-      signUp: signUpMock,
-    })),
-  };
-});
+vi.mock('@/server/auth/sign-up', async () => ({
+  ...(await vi.importActual<typeof SignUpModule>('@/server/auth/sign-up')),
+  createSignUpService: vi.fn(() => ({ signUp })),
+}));
+
+const BODY = {
+  business_name: 'Northlight Dental',
+  email: 'owner@northlight.example',
+  vertical: 'dental',
+};
+
+async function post(body: unknown): Promise<Response> {
+  const { POST } = await import('@/app/api/auth/sign-up/route');
+
+  return POST(
+    new Request('https://app.example.com/api/auth/sign-up', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.50' },
+      body: JSON.stringify(body),
+    }) as NextRequest,
+  );
+}
 
 describe('POST /api/auth/sign-up', () => {
   beforeEach(() => {
     resetRateLimitCachesForTests();
-    signUpMock.mockClear();
+    signUp.mockClear();
   });
 
   afterEach(() => {
     resetRateLimitCachesForTests();
   });
 
-  it('happy path: creates pending tenant and returns tenantId', async () => {
-    const { POST } = await import('@/app/api/auth/sign-up/route');
+  it('asks for the link and says only that it was sent', async () => {
+    const response = await post(BODY);
 
-    const response = await POST(buildRequest());
     expect(response.status).toBe(200);
-
-    const body = (await response.json()) as { ok: boolean; data: { tenantId: string } };
-    expect(body.ok).toBe(true);
-    expect(body.data.tenantId).toBe('tenant_001');
-    expect(signUpMock).toHaveBeenCalledWith(
+    expect(await response.json()).toMatchObject({ ok: true, data: { sent: true } });
+    expect(signUp).toHaveBeenCalledWith(
       expect.objectContaining({
-        businessName: 'Studio Test',
-        email: 'mario@example.it',
+        businessName: 'Northlight Dental',
+        email: 'owner@northlight.example',
         vertical: 'dental',
       }),
     );
   });
 
-  it('rejects invalid vertical with 400', async () => {
-    const { POST } = await import('@/app/api/auth/sign-up/route');
-
-    const response = await POST(
-      buildRequest({
-        bodyOverride: {
-          business_name: 'Studio Test',
-          email: 'mario@example.it',
-          vertical: 'unknown-vertical',
-        },
-      }),
-    );
+  it.each([
+    ['an unknown kind of business', { ...BODY, vertical: 'spaceport' }],
+    ['a field nobody asked for', { ...BODY, plan: 'professional' }],
+  ])('refuses %s', async (_case, body) => {
+    const response = await post(body);
 
     expect(response.status).toBe(400);
-    const body = (await response.json()) as { ok: boolean; error: { code: string } };
-    expect(body.error.code).toBe('bad_request');
-    expect(signUpMock).not.toHaveBeenCalled();
+    expect(await response.json()).toMatchObject({ error: { code: 'bad_request' } });
+    expect(signUp).not.toHaveBeenCalled();
   });
 
-  it('returns 409 when service reports a duplicate email', async () => {
-    signUpMock.mockRejectedValueOnce(
-      new AppError('conflict', 'A tenant with this email already exists', { expose: true }),
-    );
+  it.each(BUSINESS_TYPES.map(({ value }) => value))(
+    'accepts %s, which the form offers',
+    async (vertical) => {
+      expect((await post({ ...BODY, vertical })).status).toBe(200);
+    },
+  );
 
-    const { POST } = await import('@/app/api/auth/sign-up/route');
-    const response = await POST(buildRequest());
+  it('stops after a handful of attempts from the same address', async () => {
+    const statuses: number[] = [];
 
-    expect(response.status).toBe(409);
-    const body = (await response.json()) as { ok: boolean; error: { code: string } };
-    expect(body.error.code).toBe('conflict');
+    for (let attempt = 0; attempt < 12; attempt += 1) {
+      statuses.push((await post(BODY)).status);
+    }
+
+    expect(statuses[0]).toBe(200);
+    expect(statuses.at(-1)).toBe(429);
   });
 });
-
-type BuildRequestOptions = {
-  bodyOverride?: Record<string, unknown>;
-};
-
-function buildRequest({ bodyOverride }: BuildRequestOptions = {}): NextRequest {
-  const body = bodyOverride ?? {
-    business_name: 'Studio Test',
-    email: 'mario@example.it',
-    vertical: 'dental',
-  };
-
-  const request = new Request('https://app.ambrogio.test/api/auth/sign-up', {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      'x-forwarded-for': '203.0.113.50',
-      'user-agent': 'Vitest',
-    },
-    body: JSON.stringify(body),
-  });
-
-  return request as NextRequest;
-}

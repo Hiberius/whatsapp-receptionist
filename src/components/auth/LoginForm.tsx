@@ -4,16 +4,18 @@ import { FormFeedback } from '@/components/forms/FormFeedback';
 import { useApiForm } from '@/components/forms/useApiForm';
 
 export function LoginForm() {
+  // The same sentence whether or not the account exists, so nobody can use this
+  // form to find out who has one.
   const { state, onSubmit } = useApiForm({
     endpoint: '/api/auth/magic-link',
     successMessage:
-      'Se l’indirizzo è associato a un account, riceverai un link di accesso entro pochi istanti. Controlla anche lo spam.',
+      'If that address has an account, the link is on its way. Check the spam folder too.',
   });
+  const isSending = state.status === 'submitting';
 
   return (
-    <form onSubmit={onSubmit} className="stack stack-4" noValidate>
-      <FormFeedback state={state} id="login-form-errors" />
-
+    <form onSubmit={onSubmit} className="stack" noValidate>
+      <FormFeedback state={state} id="login-feedback" />
       <div className="field">
         <label htmlFor="email" className="label">
           Email
@@ -25,23 +27,19 @@ export function LoginForm() {
           autoComplete="email"
           inputMode="email"
           required
-          placeholder="tu@studio.it"
           className="input"
-          aria-describedby="login-email-helper"
-          disabled={state.status === 'submitting'}
+          aria-describedby="email-help"
+          disabled={isSending}
         />
-        <p className="helper" id="login-email-helper">
-          Ti invieremo un link sicuro che scade dopo 10 minuti.
+        <p className="help" id="email-help">
+          We email you a link. There is no password to remember.
         </p>
       </div>
-
-      <button
-        type="submit"
-        className="btn btn-primary btn-lg"
-        disabled={state.status === 'submitting'}
-      >
-        {state.status === 'submitting' ? 'Invio in corso…' : 'Invia link di accesso'}
-      </button>
+      <div>
+        <button type="submit" className="button" disabled={isSending}>
+          {isSending ? 'Sending' : 'Email me a link'}
+        </button>
+      </div>
     </form>
   );
 }

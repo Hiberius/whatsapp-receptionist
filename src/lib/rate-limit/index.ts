@@ -35,7 +35,6 @@ export async function enforceWhatsAppWebhookRateLimit(headers: Headers): Promise
   assertRateLimit(result);
 }
 
-// Fatto da Claude Code il 27 aprile 2026.
 export async function enforceStripeWebhookRateLimit(headers: Headers): Promise<void> {
   const ipAddress = getClientIp(headers);
   const upstash = getUpstashStripeWebhookLimiter();
@@ -85,7 +84,7 @@ function getUpstashWebhookLimiter(): Ratelimit | null {
       env.WHATSAPP_WEBHOOK_RATE_LIMIT_MAX,
       `${Math.ceil(env.WHATSAPP_WEBHOOK_RATE_LIMIT_WINDOW_MS / 1000)} s`,
     ),
-    prefix: 'ambrogio:ratelimit:whatsapp-webhook',
+    prefix: 'receptionist:ratelimit:whatsapp-webhook',
   });
 
   return upstashWebhookLimiter;
@@ -109,7 +108,7 @@ function getUpstashStripeWebhookLimiter(): Ratelimit | null {
       env.STRIPE_BILLING_RATE_LIMIT_MAX,
       `${Math.ceil(env.STRIPE_BILLING_RATE_LIMIT_WINDOW_MS / 1000)} s`,
     ),
-    prefix: 'ambrogio:ratelimit:stripe-webhook',
+    prefix: 'receptionist:ratelimit:stripe-webhook',
   });
 
   return upstashStripeWebhookLimiter;

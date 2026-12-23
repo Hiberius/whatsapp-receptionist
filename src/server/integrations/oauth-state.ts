@@ -58,9 +58,9 @@ export function safeRelativeReturnTo(value: string | null | undefined): string {
   }
 
   try {
-    const parsed = new URL(value, 'http://ambrogio.local');
+    const parsed = new URL(value, 'http://app.local');
 
-    if (parsed.origin !== 'http://ambrogio.local') {
+    if (parsed.origin !== 'http://app.local') {
       return '/settings';
     }
 

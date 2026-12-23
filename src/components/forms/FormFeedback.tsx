@@ -3,36 +3,20 @@
 import { type ApiFormState } from './useApiForm';
 
 /**
- * Regione live che comunica l'esito dell'invio.
- *
- * Prima esisteva un `<div role="status" aria-live="polite" className="sr-only" />`
- * in ognuna delle pagine con form, ma i componenti erano Server Component senza
- * stato: la regione non veniva mai popolata. Era accessibilità apparente —
- * l'attributo c'era, l'annuncio no.
- *
- * `role="alert"` sugli errori li fa annunciare con priorità assertiva; il
- * successo resta `polite` per non interrompere la lettura in corso.
+ * Says how sending went. The element is always in the page, because screen
+ * readers only announce changes inside a region they already know.
  */
-export function FormFeedback({ state, id }: { state: ApiFormState; id: string }) {
+export function FormFeedback({ state, id }: { readonly state: ApiFormState; readonly id: string }) {
   const isError = state.status === 'error';
+  const className =
+    state.message === null ? 'sr-only' : `notice ${isError ? 'notice-call' : 'notice-good'}`;
 
   return (
     <div
       id={id}
       role={isError ? 'alert' : 'status'}
       aria-live={isError ? 'assertive' : 'polite'}
-      className={state.message === null ? 'sr-only' : undefined}
-      style={
-        state.message === null
-          ? undefined
-          : {
-              padding: 'var(--space-3) var(--space-4)',
-              borderRadius: 'var(--radius-md)',
-              fontSize: 'var(--text-sm)',
-              background: isError ? 'var(--color-danger-soft)' : 'var(--color-success-soft)',
-              color: isError ? 'var(--color-danger)' : 'var(--color-success)',
-            }
-      }
+      className={className}
     >
       {state.message}
     </div>

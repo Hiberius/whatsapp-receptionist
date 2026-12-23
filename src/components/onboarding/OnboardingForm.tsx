@@ -1,50 +1,69 @@
 'use client';
 
+import { useEffect, useState } from 'react';
+
 import { FormFeedback } from '@/components/forms/FormFeedback';
 import { useApiForm } from '@/components/forms/useApiForm';
-
-interface Option {
-  readonly value: string;
-  readonly label: string;
-}
+import { BUSINESS_TYPES } from '@/lib/business-types';
+import { currencyForLocale, type RegionChoice } from '@/lib/i18n/regions';
 
 interface OnboardingFormProps {
-  readonly verticals: readonly Option[];
-  readonly timezones: readonly Option[];
-  readonly prefilledBusinessName: string;
-  readonly prefilledVertical: string;
+  readonly businessName: string;
+  readonly businessType: string;
+  readonly locales: readonly RegionChoice[];
+  readonly currencies: readonly RegionChoice[];
+  readonly timezones: readonly string[];
 }
 
 export function OnboardingForm({
-  verticals,
+  businessName,
+  businessType,
+  locales,
+  currencies,
   timezones,
-  prefilledBusinessName,
-  prefilledVertical,
 }: OnboardingFormProps) {
+  const [locale, setLocale] = useState('en-US');
+  const [currency, setCurrency] = useState(currencyForLocale(locale));
+  const [timezone, setTimezone] = useState('UTC');
   const { state, onSubmit } = useApiForm({
     endpoint: '/api/onboarding/tenant',
-    successMessage: 'Studio configurato.',
+    successMessage: 'Done.',
     redirectTo: '/dashboard',
-    // I nomi dei campi del form non coincidono con lo schema dell'API
-    // (`business_name` → `tenantName`, `vertical` → `businessType`): la
-    // mappatura va fatta qui, esplicitamente, altrimenti la validazione Zod
-    // `.strict()` rifiuta il payload.
-    buildBody: (formData) => ({
-      tenantName: String(formData.get('business_name') ?? ''),
-      businessType: formData.get('vertical') ? String(formData.get('vertical')) : null,
-      timezone: String(formData.get('timezone') ?? 'Europe/Rome'),
-    }),
-  });
+    keepValues: true,
+    buildBody: (formData) => {
+      const language = String(formData.get('locale'));
 
-  const isSubmitting = state.status === 'submitting';
+      return {
+        tenantName: String(formData.get('business_name') ?? ''),
+        businessType: String(formData.get('business_type') ?? '') || null,
+        defaultLocale: language,
+        country: language.slice(-2),
+        currency: String(formData.get('currency')),
+        timezone: String(formData.get('timezone')),
+      };
+    },
+  });
+  const isSaving = state.status === 'submitting';
+
+  // The browser already knows both. Read after loading, as the server does not.
+  useEffect(() => {
+    const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const browserLocale = navigator.language;
+
+    if (timezones.includes(browserZone)) setTimezone(browserZone);
+    if (locales.some((choice) => choice.value === browserLocale)) {
+      setLocale(browserLocale);
+      setCurrency(currencyForLocale(browserLocale));
+    }
+  }, [locales, timezones]);
 
   return (
-    <form onSubmit={onSubmit} className="stack stack-5" noValidate>
-      <FormFeedback state={state} id="onboarding-form-errors" />
+    <form onSubmit={onSubmit} className="stack" noValidate>
+      <FormFeedback state={state} id="onboarding-feedback" />
 
       <div className="field">
         <label htmlFor="business_name" className="label">
-          Nome studio o azienda
+          Business name
         </label>
         <input
           id="business_name"
@@ -54,72 +73,106 @@ export function OnboardingForm({
           required
           minLength={2}
           maxLength={120}
-          placeholder="Studio Dentistico Rossi"
           className="input"
-          defaultValue={prefilledBusinessName}
-          disabled={isSubmitting}
+          defaultValue={businessName}
+          disabled={isSaving}
         />
       </div>
 
       <div className="field">
-        <label htmlFor="vertical" className="label">
-          Settore
+        <label htmlFor="business_type" className="label">
+          What do you do?
         </label>
         <select
-          id="vertical"
-          name="vertical"
-          required
+          id="business_type"
+          name="business_type"
           className="select"
-          defaultValue={prefilledVertical}
-          disabled={isSubmitting}
+          defaultValue={businessType}
+          disabled={isSaving}
         >
           <option value="" disabled>
-            Seleziona il settore
+            Choose one
           </option>
-          {verticals.map((vertical) => (
-            <option key={vertical.value} value={vertical.value}>
-              {vertical.label}
+          {BUSINESS_TYPES.map((type) => (
+            <option key={type.value} value={type.value}>
+              {type.label}
             </option>
           ))}
         </select>
       </div>
 
       <div className="field">
-        <label htmlFor="timezone" className="label">
-          Fuso orario
+        <label htmlFor="locale" className="label">
+          Language of your customers
         </label>
         <select
-          id="timezone"
-          name="timezone"
-          required
+          id="locale"
+          name="locale"
           className="select"
-          defaultValue="Europe/Rome"
-          disabled={isSubmitting}
+          value={locale}
+          onChange={(event) => {
+            setLocale(event.target.value);
+            setCurrency(currencyForLocale(event.target.value));
+          }}
+          aria-describedby="locale-help"
+          disabled={isSaving}
         >
-          {timezones.map((timezone) => (
-            <option key={timezone.value} value={timezone.value}>
-              {timezone.label}
+          {locales.map((choice) => (
+            <option key={choice.value} value={choice.value}>
+              {choice.label}
             </option>
           ))}
         </select>
+        <p className="help" id="locale-help">
+          Someone who writes in the other language is answered in theirs.
+        </p>
       </div>
 
-      <p
-        className="helper"
-        style={{
-          background: 'var(--color-accent-soft)',
-          padding: 'var(--space-3) var(--space-4)',
-          borderRadius: 'var(--radius-md)',
-          color: 'var(--color-text-secondary)',
-        }}
-      >
-        <strong>P.IVA e codice SDI</strong> li chiediamo dopo, alla prima fattura. Adesso bastano i
-        dati base: 30 secondi.
-      </p>
+      <div className="field-pair">
+        <div className="field">
+          <label htmlFor="currency" className="label">
+            Currency
+          </label>
+          <select
+            id="currency"
+            name="currency"
+            className="select"
+            value={currency}
+            onChange={(event) => setCurrency(event.target.value)}
+            disabled={isSaving}
+          >
+            {currencies.map((choice) => (
+              <option key={choice.value} value={choice.value}>
+                {choice.label}
+              </option>
+            ))}
+          </select>
+        </div>
 
-      <div className="row" style={{ gap: 'var(--space-3)', marginTop: 'var(--space-2)' }}>
-        <button type="submit" className="btn btn-primary btn-lg" disabled={isSubmitting}>
-          {isSubmitting ? 'Salvataggio…' : 'Continua →'}
+        <div className="field">
+          <label htmlFor="timezone" className="label">
+            Time zone
+          </label>
+          <select
+            id="timezone"
+            name="timezone"
+            className="select"
+            value={timezone}
+            onChange={(event) => setTimezone(event.target.value)}
+            disabled={isSaving}
+          >
+            {timezones.map((zone) => (
+              <option key={zone} value={zone}>
+                {zone.replaceAll('_', ' ')}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      <div>
+        <button type="submit" className="button" disabled={isSaving}>
+          {isSaving ? 'Saving' : 'Continue'}
         </button>
       </div>
     </form>

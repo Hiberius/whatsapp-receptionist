@@ -1,15 +1,9 @@
-// Fatto da Claude Code l'8 maggio 2026.
-//
-// Contact form pubblico (POST /api/contact). Salva il submission in DB
-// e notifica hello@ambrogio.ai. Niente sessione richiesta.
-//
-// Pattern: factory + DI (repository + notifier). Usato anche da
-// onboarding/settings: il route layer parsa Zod e applica rate limit,
-// mentre il service e' testabile con fake in-memory.
-
+import { PRODUCT_NAME } from '@/lib/brand';
+import { env } from '@/lib/env';
 import { AppError } from '@/lib/errors/app-error';
 import { logger } from '@/lib/logging/logger';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
+import { createEmailSender, type EmailSender } from '@/server/notifications/mailer';
 
 export type ContactTopic = 'sales' | 'support' | 'agency' | 'press' | 'other';
 
@@ -35,8 +29,6 @@ export interface ContactNotifier {
   notify(input: { submissionId: string; submission: ContactSubmissionInput }): Promise<void>;
 }
 
-const NOTIFICATION_INBOX = 'hello@ambrogio.ai';
-
 export class ContactSubmissionService {
   constructor(
     private readonly repository: ContactSubmissionRepository,
@@ -53,8 +45,7 @@ export class ContactSubmissionService {
         submission: normalized,
       });
     } catch (error) {
-      // Non blocchiamo la submission se la notifica fallisce: il record
-      // e' gia' persistito e processabile da operatore.
+      // The message is already saved: the visitor does not need to send it again.
       logger.warn(
         {
           submissionId: inserted.id,
@@ -97,32 +88,67 @@ export class SupabaseContactSubmissionRepository implements ContactSubmissionRep
   }
 }
 
-/**
- * Stub notifier: logga la notifica strutturata. La vera integrazione
- * Resend/email verra' agganciata sostituendo questa implementazione
- * (factory `createContactSubmissionService`) senza toccare il route.
- */
-export class StubContactNotifier implements ContactNotifier {
-  async notify(input: { submissionId: string; submission: ContactSubmissionInput }): Promise<void> {
-    // TODO Resend integration: spedire email a hello@ambrogio.ai con il
-    // contenuto del submission. Per ora il record e' visibile al super-admin
-    // tramite la tabella `contact_submissions`.
-    logger.info(
-      {
-        inbox: NOTIFICATION_INBOX,
-        submissionId: input.submissionId,
-        topic: input.submission.topic,
-      },
-      'Contact submission ready for outbound notification (stub)',
-    );
+const TOPIC_LABELS: Record<ContactTopic, string> = {
+  sales: 'Trying it out',
+  support: 'Help',
+  agency: 'Agency or partner',
+  press: 'Press',
+  other: 'Something else',
+};
+
+/** Emails whoever runs this install. Without an address, the message is only saved. */
+export class EmailContactNotifier implements ContactNotifier {
+  constructor(
+    private readonly recipient: string,
+    private readonly sender: EmailSender = createEmailSender(),
+  ) {}
+
+  async notify({
+    submissionId,
+    submission,
+  }: {
+    submissionId: string;
+    submission: ContactSubmissionInput;
+  }): Promise<void> {
+    if (!this.recipient) {
+      logger.warn(
+        { submissionId },
+        'Contact message saved, nobody notified: OPS_ALERT_EMAIL is empty',
+      );
+      return;
+    }
+
+    const text = [
+      `From: ${submission.name} <${submission.email}>`,
+      ...(submission.company ? [`Company: ${submission.company}`] : []),
+      `About: ${TOPIC_LABELS[submission.topic]}`,
+      '',
+      submission.message,
+    ].join('\n');
+
+    await this.sender.send({
+      to: this.recipient,
+      replyTo: submission.email,
+      // One line: what a visitor types must not add headers to the email.
+      subject: `[${PRODUCT_NAME}] ${TOPIC_LABELS[submission.topic]}: ${submission.name}`.replace(
+        /\s+/g,
+        ' ',
+      ),
+      text,
+      html: `<pre style="font: inherit; white-space: pre-wrap">${escapeHtml(text)}</pre>`,
+    });
   }
 }
 
 export function createContactSubmissionService(): ContactSubmissionService {
   return new ContactSubmissionService(
     new SupabaseContactSubmissionRepository(),
-    new StubContactNotifier(),
+    new EmailContactNotifier(env.OPS_ALERT_EMAIL),
   );
+}
+
+function escapeHtml(value: string): string {
+  return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 }
 
 function normalizeContactInput(input: ContactSubmissionInput): ContactSubmissionInput {

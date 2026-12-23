@@ -18,7 +18,7 @@ const ConnectWhatsAppSchema = z
   })
   .strict();
 
-/** Collegare o scollegare il canale è una modifica di configurazione del tenant. */
+/** Connecting or disconnecting a number changes the configuration of the business. */
 function assertCanManageIntegrations(role: string): void {
   if (role !== 'owner' && role !== 'admin') {
     throw new AppError('forbidden', 'Solo owner e admin possono gestire le integrazioni');
@@ -43,8 +43,8 @@ export async function POST(request: NextRequest): Promise<Response> {
     const parsed = ConnectWhatsAppSchema.parse(await readJsonBody(request));
     const service = createWhatsAppProvisioningService();
 
-    // `tenantId` viene dalla sessione, mai dal body: accettarlo dal client
-    // permetterebbe di collegare un numero al tenant di qualcun altro.
+    // `tenantId` comes from the session, never from the body: accepting it from
+    // the client would let someone attach a number to another business.
     return service.connect({
       tenantId: session.tenantId,
       phoneNumberId: parsed.phoneNumberId,

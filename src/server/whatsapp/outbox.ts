@@ -58,9 +58,8 @@ export type ProcessWhatsAppOutboxResult = {
 };
 
 /**
- * Il worker accetta sia un sender già istanziato sia un resolver per tenant.
- * Un sender fisso resta legittimo solo per i test e per gli invii mono-tenant:
- * in produzione la chiave dipende dal tenant del job.
+ * Accepts a sender, or a function that finds one for each business. A fixed
+ * sender is fine in tests; in production the key depends on the job's business.
  */
 export type WhatsAppOutboxSender = WhatsAppMessageSender | WhatsAppMessageSenderResolver;
 
@@ -81,7 +80,7 @@ export class WhatsAppOutboxWorker {
       now?: Date;
     } = {},
   ): Promise<ProcessWhatsAppOutboxResult> {
-    const lockId = input.lockId ?? `ambrogio-outbox-${crypto.randomUUID()}`;
+    const lockId = input.lockId ?? `outbox-${crypto.randomUUID()}`;
     const jobs = await this.repository.claimReadyJobs({
       limit: input.limit ?? this.options.defaultLimit ?? 10,
       lockId,

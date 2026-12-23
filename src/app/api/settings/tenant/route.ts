@@ -26,6 +26,11 @@ const TenantSettingsPatchSchema = z
       .trim()
       .regex(/^[a-z]{2}(?:-[A-Z]{2})?$/)
       .optional(),
+    currency: z
+      .string()
+      .trim()
+      .regex(/^[A-Z]{3}$/)
+      .optional(),
     aiDisclosureEnabled: z.boolean().optional(),
     autoReplyEnabled: z.boolean().optional(),
     voiceMessagesEnabled: z.boolean().optional(),

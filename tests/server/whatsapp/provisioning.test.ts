@@ -137,7 +137,7 @@ describe('WhatsAppProvisioningService', () => {
         displayPhoneNumber: '',
         apiKey: 'attacker_api_key',
       }),
-    ).rejects.toThrow('già collegato a un altro account');
+    ).rejects.toThrow('already connected to a');
   });
 
   it('non rivela quale account detiene il numero conteso', async () => {

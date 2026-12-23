@@ -1,8 +1,5 @@
-// Fatto da Claude Code il 27 aprile 2026.
-//
-// Stripe webhook endpoint. La signature viene verificata sul raw body PRIMA
-// di qualsiasi parsing JSON, come da requisito Stripe. La idempotency e' poi
-// gestita lato service via webhook_events.
+// The signature is checked on the raw body before any JSON parsing, as Stripe
+// requires. Duplicates are caught in the service, through `webhook_events`.
 
 import { NextResponse, type NextRequest } from 'next/server';
 

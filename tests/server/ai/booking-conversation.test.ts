@@ -18,7 +18,7 @@ describe('booking over WhatsApp, in English', () => {
       ].join('\n'),
     );
     expect(await chat.say("I'll take the second one, thanks")).toBe(
-      'Booked: Cleaning on Tuesday, April 28 at 2:00 PM. You will get a written confirmation here too.',
+      'Booked: Cleaning on Tuesday, April 28 at 2:00 PM.',
     );
     expect(chat.diary()).toEqual(['Cleaning @ 2026-04-28T14:00']);
     expect(chat.state).toBeNull();
@@ -98,12 +98,17 @@ describe('booking over WhatsApp, in English', () => {
     ]);
   });
 
-  it('promises a written confirmation only when one was sent', async () => {
+  /** The reply is the confirmation. A template on top of it said the same thing twice. */
+  it('confirms once', async () => {
     const chat = new BookingConversation();
-    chat.confirmationQueued = false;
     await chat.say('I want to book a cleaning tomorrow');
+    await chat.say('1');
+    await chat.say('Can we move my appointment to Thursday?');
+    await chat.say('1');
+    await chat.say('Please cancel my appointment');
 
-    expect(await chat.say('1')).toBe('Booked: Cleaning on Tuesday, April 28 at 9:00 AM.');
+    expect(chat.diary()).toEqual([]);
+    expect(chat.extraMessages).toBe(0);
   });
 
   it('does not book from a list that is half an hour old', async () => {

@@ -1,14 +1,9 @@
 /**
- * Fatturazione elettronica SDI tramite Fatture in Cloud API.
+ * Italian electronic invoices (SDI) through the Fatture in Cloud API.
+ * Optional: it only runs when FATTUREINCLOUD_API_TOKEN and
+ * FATTUREINCLOUD_COMPANY_ID are set.
  *
- * Required env:
- * - FATTURE_IN_CLOUD_API_TOKEN
- * - FATTURE_IN_CLOUD_COMPANY_ID
- * - FATTURE_IN_CLOUD_BASE_URL (default: https://api-v2.fattureincloud.it)
- *
- * Riferimento API: https://developers.fattureincloud.it/api-reference
- *
- * Pattern factory consistente con il resto del codebase.
+ * API reference: https://developers.fattureincloud.it/api-reference
  */
 
 import { z } from 'zod';

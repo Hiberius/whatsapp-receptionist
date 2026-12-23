@@ -5,13 +5,10 @@ import { getSecureCookieOptions } from '@/lib/auth/cookie-options';
 import { env } from '@/lib/env';
 
 /**
- * Crea il client Supabase lato server con i nostri default cookie sicuri.
+ * Supabase client for the server, with our cookie defaults.
  *
- * Nota di sicurezza: `@supabase/ssr` di default usa `httpOnly: false`
- * (vedi `node_modules/@supabase/ssr/.../utils/constants.js`). Per evitare
- * che JavaScript client-side possa leggere il refresh token, costruiamo
- * il merge come `{ ...supabaseOptions, ...secureDefaults }` cosi' che
- * `httpOnly: true`, `secure` (in prod) e `sameSite: 'lax'` vincano sempre.
+ * `@supabase/ssr` writes cookies with `httpOnly: false`, so a script in the
+ * page could read the refresh token. Our options are spread last and win.
  */
 export async function createSupabaseServerClient() {
   const cookieStore = await cookies();

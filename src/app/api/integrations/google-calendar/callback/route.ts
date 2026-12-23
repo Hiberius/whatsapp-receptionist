@@ -21,7 +21,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     const appError = toAppError(error);
 
     return NextResponse.redirect(
-      new URL(`/settings?google_calendar=error&code=${appError.code}`, appBaseUrl()),
+      new URL(`/settings/calendar?google_calendar=error&code=${appError.code}`, appBaseUrl()),
       { status: appError.status >= 500 ? 307 : 303 },
     );
   }

@@ -7,10 +7,8 @@
  *
  * Needs NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY. You can run it
  * again: it deletes the demo business first and leaves everything else alone.
- * Sign in with owner@northlight.example and the password printed at the end.
+ * It ends by printing a link that signs you in as the owner.
  */
-import { randomBytes } from 'node:crypto';
-
 import { createClient } from '@supabase/supabase-js';
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -52,25 +50,25 @@ const businessHours = [
 const knowledge = [
   {
     title: 'Parking and access',
-    category: 'visit',
+    category: 'Visits',
     content:
       'Free parking behind the building, entrance on Alder Lane. The practice is on the ground floor and step-free.',
   },
   {
     title: 'Insurance and payment',
-    category: 'payment',
+    category: 'Payment',
     content:
       'We accept cards and cash. We give every patient an itemised receipt to send to their insurer. Payment is due on the day.',
   },
   {
     title: 'Before a whitening session',
-    category: 'treatment',
+    category: 'Treatments',
     content:
       'Whitening takes one hour. A check-up in the last six months is required. Avoid coffee and red wine for 48 hours after it.',
   },
   {
     title: 'Changing an appointment',
-    category: 'visit',
+    category: 'Visits',
     content: 'You can move or cancel free of charge up to 24 hours before the appointment.',
   },
 ];
@@ -168,12 +166,10 @@ async function main() {
     }),
   );
 
-  const password = process.env.DEMO_PASSWORD ?? randomBytes(12).toString('base64url');
   const { user } = await must(
     'create owner',
     supabase.auth.admin.createUser({
       email: OWNER_EMAIL,
-      password,
       email_confirm: true,
       app_metadata: { tenant_id, role: 'owner' },
       user_metadata: { full_name: 'Maya Ellison' },
@@ -186,11 +182,22 @@ async function main() {
       .insert({ id: user.id, tenant_id, role: 'owner', full_name: 'Maya Ellison' }),
   );
 
+  const { properties } = await must(
+    'create sign-in link',
+    supabase.auth.admin.generateLink({ type: 'magiclink', email: OWNER_EMAIL }),
+  );
+  const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? 'http://localhost:3000';
+  const signIn = new URL('/auth/callback', appUrl);
+  signIn.search = new URLSearchParams({
+    token_hash: properties.hashed_token,
+    type: 'magiclink',
+  }).toString();
+
   console.log('Northlight Dental is ready.');
   console.log(`  Business id:      ${tenant_id}`);
   console.log(`  WhatsApp number:  ${PHONE_NUMBER_ID}`);
-  console.log(`  Sign in:          ${OWNER_EMAIL}`);
-  console.log(`  Password:         ${process.env.DEMO_PASSWORD ? '(from DEMO_PASSWORD)' : password}`);
+  console.log('  Open the dashboard (the link works once):');
+  console.log(`  ${signIn}`);
 }
 
 main().catch((error) => {

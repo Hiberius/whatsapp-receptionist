@@ -2,6 +2,12 @@ import { randomUUID } from 'node:crypto';
 
 import { AppError } from '@/lib/errors/app-error';
 import type { AuthenticatedUser } from '@/lib/auth/session';
+import {
+  DEFAULT_ASSISTANT_NAME,
+  DEFAULT_CURRENCY,
+  DEFAULT_LOCALE,
+  DEFAULT_TIMEZONE,
+} from '@/lib/i18n/language';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 
 export type OnboardingTenantProfile = {
@@ -20,7 +26,11 @@ export type OnboardingStatus = {
 export type CompleteTenantOnboardingInput = {
   tenantName: string;
   billingEmail?: string | null;
+  /** Two-letter country code. */
+  country?: string;
   timezone?: string;
+  defaultLocale?: string;
+  currency?: string;
   businessType?: string | null;
   studioName?: string | null;
   assistantName?: string;
@@ -63,7 +73,7 @@ type CreateTenantBundleInput = {
     name: string;
     slug: string;
     billingEmail: string;
-    country: 'IT';
+    country: string;
     timezone: string;
     businessType: string | null;
     trialEndsAt: string;
@@ -75,7 +85,8 @@ type CreateTenantBundleInput = {
     address: string | null;
     phone: string | null;
     email: string | null;
-    defaultLocale: 'it-IT';
+    defaultLocale: string;
+    currency: string;
     aiDisclosureEnabled: true;
     autoReplyEnabled: false;
     voiceMessagesEnabled: true;
@@ -310,15 +321,15 @@ function normalizeOnboardingPayload(input: {
       name: tenantName,
       slug: makeTenantSlug(tenantName),
       billingEmail,
-      country: 'IT',
-      timezone: normalizeTimezone(input.payload.timezone ?? 'Europe/Rome'),
+      country: normalizeCode(input.payload.country ?? 'US', 'Country', /^[A-Z]{2}$/),
+      timezone: normalizeTimezone(input.payload.timezone ?? DEFAULT_TIMEZONE),
       businessType: normalizeNullableText(input.payload.businessType, 'Business type', 80),
       trialEndsAt: addDays(input.now, 14).toISOString(),
     },
     config: {
       studioName: normalizeRequiredText(input.payload.studioName ?? tenantName, 'Studio name', 120),
       assistantName: normalizeRequiredText(
-        input.payload.assistantName ?? 'Ambrogio',
+        input.payload.assistantName ?? DEFAULT_ASSISTANT_NAME,
         'Assistant name',
         80,
       ),
@@ -326,7 +337,12 @@ function normalizeOnboardingPayload(input: {
       address: normalizeNullableText(input.payload.address, 'Address', 240),
       phone: normalizeNullableText(input.payload.phone, 'Phone', 40),
       email: normalizeNullableEmail(input.payload.email ?? billingEmail, 'Studio email'),
-      defaultLocale: 'it-IT',
+      defaultLocale: normalizeCode(
+        input.payload.defaultLocale ?? DEFAULT_LOCALE,
+        'Language',
+        /^[a-z]{2}(?:-[A-Z]{2})?$/,
+      ),
+      currency: normalizeCode(input.payload.currency ?? DEFAULT_CURRENCY, 'Currency', /^[A-Z]{3}$/),
       aiDisclosureEnabled: true,
       autoReplyEnabled: false,
       voiceMessagesEnabled: true,
@@ -501,11 +517,21 @@ function normalizeNullableEmail(value: string | null | undefined, label: string)
   return normalized?.toLowerCase() ?? null;
 }
 
+function normalizeCode(value: string, label: string, pattern: RegExp): string {
+  const normalized = value.trim();
+
+  if (!pattern.test(normalized)) {
+    throw new AppError('bad_request', `${label} is invalid`);
+  }
+
+  return normalized;
+}
+
 function normalizeTimezone(value: string): string {
   const normalized = normalizeRequiredText(value, 'Timezone', 80);
 
   try {
-    new Intl.DateTimeFormat('it-IT', { timeZone: normalized });
+    new Intl.DateTimeFormat('en', { timeZone: normalized });
   } catch (error) {
     throw new AppError('bad_request', 'Timezone is invalid', {
       cause: error,

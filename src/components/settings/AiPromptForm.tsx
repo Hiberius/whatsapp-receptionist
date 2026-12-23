@@ -1,20 +1,24 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { FormFeedback } from '@/components/forms/FormFeedback';
-import { useApiForm, type ApiFormState } from '@/components/forms/useApiForm';
+import { sendJson } from '@/components/forms/send-json';
+import { IDLE_FORM, useApiForm, type ApiFormState } from '@/components/forms/useApiForm';
+import { createDisplayFormatter } from '@/lib/i18n/format';
 
 const ENDPOINT = '/api/ai-prompts';
 
+/** The titles of the blocks are written for the model: these are for people. */
+const SECTION_LABELS: Readonly<Record<string, string>> = {
+  safety: 'Safety',
+  output: 'Form of the reply',
+};
+
 /**
- * Proiezioni client dei tipi di `@/server/ai/prompt-settings`.
- *
- * Sono ridichiarate qui e non importate perche' quel modulo istanzia il client
- * Supabase con la service role key: anche un import di solo tipo lo trascina
- * nel grafo del bundle client. I campi sono un sottoinsieme, quindi il Server
- * Component puo' passare il risultato del servizio senza adattarlo.
+ * What the browser needs of the types in `@/server/ai/prompt-settings`, not
+ * imported because that module creates the service role client.
  */
 export interface AiPromptSectionView {
   readonly key: string;
@@ -36,283 +40,178 @@ export interface AiPromptSettingsView {
   readonly activeVersion: AiPromptVersionView | null;
   readonly versions: readonly AiPromptVersionView[];
   readonly immutableSections: readonly AiPromptSectionView[];
-  /** System prompt completo, con la personalita attiva gia composta nei blocchi. */
+  /** The whole system prompt, with the current text in its place. */
   readonly composedPreview: string;
-  readonly limits: {
-    readonly minLength: number;
-    readonly maxLength: number;
-  };
+  readonly limits: { readonly minLength: number; readonly maxLength: number };
 }
 
 interface AiPromptFormProps {
   readonly settings: AiPromptSettingsView;
-  /** Solo owner e admin possono scrivere: l'API rifiuta gli altri con 403. */
   readonly canManage: boolean;
+  readonly locale: string;
+  readonly timezone: string;
 }
 
-const IDLE: ApiFormState = { status: 'idle', message: null };
-
-export function AiPromptForm({ settings, canManage }: AiPromptFormProps) {
+export function AiPromptForm({ settings, canManage, locale, timezone }: AiPromptFormProps) {
   const router = useRouter();
+  const { assistantName, limits } = settings;
   const currentPersona = settings.activeVersion?.promptText ?? settings.defaultPersona;
   const [persona, setPersona] = useState(currentPersona);
-  const [restoreState, setRestoreState] = useState<ApiFormState>(IDLE);
-  const [pendingVersionId, setPendingVersionId] = useState<string | null>(null);
+  const [restoreState, setRestoreState] = useState<ApiFormState>(IDLE_FORM);
+  const format = createDisplayFormatter({ locale, timezone, currency: 'EUR' });
 
   const { state, onSubmit } = useApiForm({
     endpoint: ENDPOINT,
-    successMessage: 'Personalita pubblicata. La versione precedente resta consultabile qui sotto.',
+    successMessage: `Published. ${assistantName} writes this way from the next message.`,
+    keepValues: true,
     buildBody: (formData) => ({
       action: 'publish',
       promptText: String(formData.get('promptText') ?? ''),
     }),
   });
 
-  // Dopo una scrittura riuscita la cronologia e la versione attiva sono
-  // cambiate lato server: senza refresh la pagina descrive lo stato di prima.
-  const shouldRefresh = state.status === 'success' || restoreState.status === 'success';
+  const hasChanged = state.status === 'success' || restoreState.status === 'success';
+
   useEffect(() => {
-    if (shouldRefresh) {
+    if (hasChanged) {
       router.refresh();
     }
-  }, [shouldRefresh, router]);
+  }, [hasChanged, router]);
 
-  // `useApiForm` chiama `form.reset()` al successo: il textarea controllato
-  // deve tornare in pari con quanto e' stato appena pubblicato.
   useEffect(() => {
     setPersona(currentPersona);
   }, [currentPersona]);
 
-  const onRestore = useCallback(async (versionId: string): Promise<void> => {
-    setPendingVersionId(versionId);
+  async function restore(version: AiPromptVersionView): Promise<void> {
     setRestoreState({ status: 'submitting', message: null });
-
-    let response: Response;
-    try {
-      response = await fetch(ENDPOINT, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ action: 'activate', versionId }),
-      });
-    } catch {
-      setPendingVersionId(null);
-      setRestoreState({
-        status: 'error',
-        message: 'Connessione non riuscita. Controlla la rete e riprova.',
-      });
-      return;
-    }
-
-    setPendingVersionId(null);
-
-    if (!response.ok) {
-      setRestoreState({ status: 'error', message: await readErrorMessage(response) });
-      return;
-    }
-
-    setRestoreState({
-      status: 'success',
-      message: 'Versione ripristinata. Ambrogio risponde di nuovo con questo testo.',
+    const result = await sendJson(ENDPOINT, 'POST', {
+      action: 'activate',
+      versionId: version.id,
     });
-  }, []);
+    setRestoreState(
+      result.ok
+        ? { status: 'success', message: `Version ${version.version} is in use again.` }
+        : { status: 'error', message: result.message },
+    );
+  }
 
-  const isSubmitting = state.status === 'submitting';
+  const isPublishing = state.status === 'submitting';
   const isRestoring = restoreState.status === 'submitting';
-  const personaLength = persona.trim().length;
-  const isTooShort = personaLength < settings.limits.minLength;
+  const length = persona.trim().length;
 
   return (
-    <div className="stack stack-6">
-      <section className="card stack stack-4">
-        <div className="row-between" style={{ gap: 'var(--space-4)' }}>
-          <div className="stack stack-2">
-            <span className="eyebrow">Stato</span>
-            <h2 style={{ fontSize: 'var(--text-xl)' }}>
-              {settings.activeVersion
-                ? `Personalita personalizzata, versione ${settings.activeVersion.version}`
-                : 'Personalita di default'}
-            </h2>
-          </div>
-          <span className={settings.activeVersion ? 'badge badge-success' : 'badge badge-neutral'}>
-            {settings.activeVersion ? 'Personalizzata' : 'Default'}
-          </span>
-        </div>
-        <p className="muted" style={{ fontSize: 'var(--text-sm)' }}>
-          {settings.activeVersion
-            ? `Pubblicata il ${formatDate(settings.activeVersion.createdAt)}.`
-            : `Nessuna versione pubblicata: ${settings.assistantName} usa il testo di default, che trovi gia compilato qui sotto.`}
-        </p>
-      </section>
-
-      <section className="card stack stack-4">
-        <div className="stack stack-2">
-          <span className="eyebrow">Perimetro</span>
-          <h2 style={{ fontSize: 'var(--text-xl)' }}>Cosa non puoi cambiare</h2>
-          <p className="muted" style={{ fontSize: 'var(--text-sm)' }}>
-            Il testo che scrivi viene inserito <em>tra</em> questi due blocchi, non al loro posto.
-            Restano attivi anche se il tuo testo chiede di ignorarli.
+    <div className="stack stack-loose" style={{ maxWidth: '48rem' }}>
+      <form onSubmit={onSubmit} className="stack" noValidate>
+        <FormFeedback state={state} id="voice-feedback" />
+        <div className="field">
+          <label htmlFor="promptText" className="label">
+            Instructions
+          </label>
+          <textarea
+            id="promptText"
+            name="promptText"
+            className="textarea"
+            rows={11}
+            required
+            minLength={limits.minLength}
+            maxLength={limits.maxLength}
+            spellCheck
+            value={persona}
+            onChange={(event) => setPersona(event.target.value)}
+            aria-describedby="promptText-help"
+            disabled={isPublishing || !canManage}
+          />
+          <p id="promptText-help" className="help">
+            Write instructions, not sample replies: they apply to every message. {length} of{' '}
+            {limits.maxLength} characters.
           </p>
         </div>
 
-        {settings.immutableSections.map((section) => (
-          <div key={section.key} className="stack stack-2">
-            <h3 className="mono" style={{ fontSize: 'var(--text-sm)' }}>
-              {section.title}
-            </h3>
-            <ul
-              className="stack stack-1"
-              style={{
-                listStyle: 'none',
-                padding: 'var(--space-3) var(--space-4)',
-                margin: 0,
-                borderRadius: 'var(--radius-md)',
-                background: 'var(--color-surface-sunken)',
-                fontSize: 'var(--text-sm)',
-              }}
-            >
-              {section.lines.map((line) => (
-                <li key={line} className="muted">
-                  {line}
-                </li>
-              ))}
-            </ul>
-          </div>
-        ))}
-
-        <details className="stack stack-2">
-          <summary style={{ cursor: 'pointer', fontSize: 'var(--text-sm)', fontWeight: 500 }}>
-            Mostra il prompt completo che riceve il modello
-          </summary>
-          <pre
-            className="mono"
-            style={{
-              padding: 'var(--space-4)',
-              borderRadius: 'var(--radius-md)',
-              background: 'var(--color-surface-sunken)',
-              fontSize: 'var(--text-xs)',
-              whiteSpace: 'pre-wrap',
-              overflowX: 'auto',
-              margin: 0,
-            }}
-          >
-            {settings.composedPreview}
-          </pre>
-        </details>
-      </section>
-
-      {canManage ? (
-        <form onSubmit={onSubmit} className="card stack stack-6" noValidate>
-          <div className="stack stack-2">
-            <h2 style={{ fontSize: 'var(--text-xl)' }}>Personalita e tono</h2>
-            <p className="muted" style={{ fontSize: 'var(--text-sm)' }}>
-              Come si presenta {settings.assistantName}, che registro usa, cosa mette in evidenza.
-              Ogni salvataggio crea una nuova versione e disattiva la precedente, che resta
-              ripristinabile.
-            </p>
-          </div>
-
-          <FormFeedback state={state} id="ai-prompt-publish-feedback" />
-
-          <div className="field">
-            <label htmlFor="promptText" className="label">
-              Testo della personalita
-            </label>
-            <textarea
-              id="promptText"
-              name="promptText"
-              className="textarea"
-              rows={12}
-              required
-              minLength={settings.limits.minLength}
-              maxLength={settings.limits.maxLength}
-              spellCheck
-              value={persona}
-              onChange={(event) => setPersona(event.target.value)}
-              aria-describedby="promptText-help"
-              disabled={isSubmitting}
-            />
-            <p id="promptText-help" className="helper">
-              {personaLength} / {settings.limits.maxLength} caratteri. Minimo{' '}
-              {settings.limits.minLength}. Scrivi istruzioni, non esempi di risposta: il modello le
-              applica a ogni messaggio.
-            </p>
-          </div>
-
-          <div className="row" style={{ gap: 'var(--space-3)', flexWrap: 'wrap' }}>
+        {canManage ? (
+          <div className="row">
             <button
               type="submit"
-              className="btn btn-primary"
-              disabled={isSubmitting || isTooShort || persona.trim() === currentPersona.trim()}
+              className="button"
+              disabled={
+                isPublishing ||
+                length < limits.minLength ||
+                persona.trim() === currentPersona.trim()
+              }
             >
-              {isSubmitting ? 'Pubblicazione…' : 'Pubblica nuova versione'}
+              {isPublishing ? 'Publishing' : 'Publish'}
             </button>
             <button
               type="button"
-              className="btn btn-ghost btn-sm"
+              className="button button-quiet"
               onClick={() => setPersona(settings.defaultPersona)}
-              disabled={isSubmitting}
+              disabled={isPublishing || persona === settings.defaultPersona}
             >
-              Riporta al testo di default
+              Use the original text
             </button>
           </div>
-        </form>
-      ) : (
-        <p className="helper">
-          Solo il titolare dell&apos;account e gli amministratori possono modificare la personalita
-          dell&apos;assistente.
+        ) : (
+          <p className="help">Only an owner or an admin can change this text.</p>
+        )}
+      </form>
+
+      <section aria-labelledby="rules-title">
+        <h2 id="rules-title">Rules your text cannot switch off</h2>
+        <p className="muted" style={{ marginTop: '0.25rem' }}>
+          They are sent before and after your instructions, even if those ask to ignore them.
         </p>
-      )}
-
-      <section className="card stack stack-4">
-        <div className="stack stack-2">
-          <h2 style={{ fontSize: 'var(--text-xl)' }}>Versioni</h2>
-          <p className="muted" style={{ fontSize: 'var(--text-sm)' }}>
-            Se una modifica peggiora le risposte, riattiva la versione precedente: il testo non
-            viene riscritto, cambia solo quale versione e attiva.
-          </p>
+        <div className="stack" style={{ marginTop: '1rem' }}>
+          {settings.immutableSections.map((section) => (
+            <details key={section.key}>
+              <summary>{SECTION_LABELS[section.key] ?? section.title}</summary>
+              <ul style={{ paddingLeft: '1.25rem', marginTop: '0.5rem' }}>
+                {section.lines.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+            </details>
+          ))}
+          <details>
+            <summary>Everything the model receives</summary>
+            <pre className="code">{settings.composedPreview}</pre>
+          </details>
         </div>
+      </section>
 
-        <FormFeedback state={restoreState} id="ai-prompt-restore-feedback" />
-
+      <section aria-labelledby="versions-title">
+        <h2 id="versions-title">Earlier versions</h2>
+        <FormFeedback state={restoreState} id="versions-feedback" />
         {settings.versions.length === 0 ? (
-          <p className="helper">
-            Nessuna versione pubblicata. La cronologia inizia dal primo salvataggio.
+          <p className="muted" style={{ marginTop: '0.25rem' }}>
+            None yet. {assistantName} is using the original text.
           </p>
         ) : (
-          <ul style={{ listStyle: 'none', padding: 0, margin: 0 }} className="stack stack-3">
+          <ul className="links" style={{ marginTop: '0.75rem' }}>
             {settings.versions.map((version) => (
-              <li
-                key={version.id}
-                className="stack stack-2"
-                style={{
-                  padding: 'var(--space-3) var(--space-4)',
-                  borderRadius: 'var(--radius-md)',
-                  background: 'var(--color-surface-sunken)',
-                }}
-              >
-                <div className="row-between" style={{ gap: 'var(--space-4)' }}>
-                  <span style={{ fontSize: 'var(--text-sm)', fontWeight: 500 }}>
-                    Versione {version.version} · {formatDate(version.createdAt)}
+              <li key={version.id} style={{ paddingBlock: '0.75rem' }}>
+                <div className="row-between">
+                  <span>
+                    <strong>Version {version.version}</strong>{' '}
+                    <span className="muted">{format.date(version.createdAt)}</span>
                   </span>
                   {version.active ? (
-                    <span className="badge badge-success">Attiva</span>
+                    <span className="tag tag-good">In use</span>
                   ) : canManage ? (
                     <button
                       type="button"
-                      className="btn btn-secondary btn-sm"
-                      onClick={() => void onRestore(version.id)}
+                      className="button-text"
+                      onClick={() => void restore(version)}
                       disabled={isRestoring}
                     >
-                      {pendingVersionId === version.id ? 'Ripristino…' : 'Ripristina'}
+                      Use this one<span className="sr-only">, version {version.version}</span>
                     </button>
                   ) : null}
                 </div>
-                <p
-                  className="muted"
-                  style={{ fontSize: 'var(--text-sm)', whiteSpace: 'pre-wrap', margin: 0 }}
-                >
-                  {version.promptText}
-                </p>
+                <details>
+                  <summary>Read it</summary>
+                  <p style={{ whiteSpace: 'pre-wrap', marginTop: '0.5rem' }}>
+                    {version.promptText}
+                  </p>
+                </details>
               </li>
             ))}
           </ul>
@@ -320,67 +219,4 @@ export function AiPromptForm({ settings, canManage }: AiPromptFormProps) {
       </section>
     </div>
   );
-}
-
-function formatDate(value: string): string {
-  const parsed = new Date(value);
-
-  if (Number.isNaN(parsed.getTime())) {
-    return 'data non disponibile';
-  }
-
-  return parsed.toLocaleDateString('it-IT', {
-    day: '2-digit',
-    month: 'long',
-    year: 'numeric',
-  });
-}
-
-/** L'envelope d'errore di `jsonHandler` e' `{ ok: false, error: { code, message } }`. */
-async function readErrorMessage(response: Response): Promise<string> {
-  let payload: unknown = null;
-  try {
-    payload = await response.json();
-  } catch {
-    payload = null;
-  }
-
-  const code = readErrorField(payload, 'code');
-
-  if (code === 'forbidden') {
-    return 'Non hai i permessi per modificare la personalita dell’assistente.';
-  }
-
-  if (code === 'rate_limited') {
-    return 'Troppi tentativi ravvicinati. Riprova tra qualche minuto.';
-  }
-
-  if (code === 'unauthorized') {
-    return 'Sessione non valida. Effettua di nuovo l’accesso.';
-  }
-
-  if (code === 'not_found') {
-    return 'Questa versione non esiste piu. Ricarica la pagina.';
-  }
-
-  const exposed = readErrorField(payload, 'message');
-  if (exposed !== null && exposed !== 'Internal server error') {
-    return exposed;
-  }
-
-  return 'Non siamo riusciti a ripristinare la versione. Riprova tra poco.';
-}
-
-function readErrorField(payload: unknown, field: 'code' | 'message'): string | null {
-  if (typeof payload !== 'object' || payload === null) {
-    return null;
-  }
-
-  const error = (payload as { error?: unknown }).error;
-  if (typeof error !== 'object' || error === null) {
-    return null;
-  }
-
-  const value = (error as Record<string, unknown>)[field];
-  return typeof value === 'string' ? value : null;
 }

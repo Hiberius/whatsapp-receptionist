@@ -175,6 +175,11 @@ describe('SupabaseConversationInboxRepository.listConversations', () => {
           metadata: { provider: 'whatsapp_360dialog' },
           created_at: '2026-05-01T08:00:00.000Z',
           updated_at: '2026-05-08T11:00:00.000Z',
+          messages: [
+            previewRow('ai', 'I have asked the team to step in.'),
+            previewRow('customer', 'Can I talk to a person?'),
+            previewRow('customer', 'Hello'),
+          ],
         },
       ],
       error: null,
@@ -200,6 +205,15 @@ describe('SupabaseConversationInboxRepository.listConversations', () => {
         metadata: { provider: 'whatsapp_360dialog' },
         createdAt: '2026-05-01T08:00:00.000Z',
         updatedAt: '2026-05-08T11:00:00.000Z',
+        latestMessage: expect.objectContaining({
+          senderType: 'ai',
+          content: 'I have asked the team to step in.',
+        }),
+        // What a person needs to read before answering, not the reply of the assistant.
+        latestCustomerMessage: expect.objectContaining({
+          senderType: 'customer',
+          content: 'Can I talk to a person?',
+        }),
       },
     ]);
   });
@@ -262,6 +276,31 @@ describe('SupabaseConversationInboxRepository.listConversations', () => {
 
     // Assert
     expect(result[0]?.metadata).toEqual({});
+  });
+});
+
+describe('SupabaseConversationInboxRepository.listMessages', () => {
+  it('reads the newest messages and gives them back oldest first', async () => {
+    state.thenableQueue.push({
+      data: [
+        previewRow('ai', 'newest', '2026-05-08T11:00:02.000Z'),
+        previewRow('customer', 'before it', '2026-05-08T11:00:01.000Z'),
+      ],
+      error: null,
+    });
+
+    const messages = await new SupabaseConversationInboxRepository().listMessages({
+      tenantId: 'tenant_1',
+      conversationId: 'conv_1',
+      limit: 2,
+    });
+
+    expect(messages.map(({ content }) => content)).toEqual(['before it', 'newest']);
+    expect(state.eqCalls).toContainEqual({
+      table: 'messages',
+      column: 'tenant_id',
+      value: 'tenant_1',
+    });
   });
 });
 
@@ -415,3 +454,17 @@ describe('SupabaseConversationInboxRepository — isolamento tenant', () => {
     expect(foreign).toEqual([]);
   });
 });
+
+function previewRow(
+  senderType: string,
+  content: string,
+  createdAt = '2026-05-08T11:00:00.000Z',
+): Record<string, unknown> {
+  return {
+    sender_type: senderType,
+    content,
+    transcript_text: null,
+    message_type: 'text',
+    created_at: createdAt,
+  };
+}

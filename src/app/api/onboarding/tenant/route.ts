@@ -36,7 +36,22 @@ const CompleteTenantOnboardingBodySchema = z
   .object({
     tenantName: z.string().trim().min(2).max(120),
     billingEmail: z.string().trim().email().nullable().optional(),
+    country: z
+      .string()
+      .trim()
+      .regex(/^[A-Z]{2}$/)
+      .optional(),
     timezone: z.string().trim().min(1).max(80).optional(),
+    defaultLocale: z
+      .string()
+      .trim()
+      .regex(/^[a-z]{2}(?:-[A-Z]{2})?$/)
+      .optional(),
+    currency: z
+      .string()
+      .trim()
+      .regex(/^[A-Z]{3}$/)
+      .optional(),
     businessType: z.string().trim().max(80).nullable().optional(),
     studioName: z.string().trim().max(120).nullable().optional(),
     assistantName: z.string().trim().min(2).max(80).optional(),
@@ -67,7 +82,10 @@ export async function POST(request: NextRequest): Promise<Response> {
     const payload = {
       tenantName: parsed.tenantName,
       ...(parsed.billingEmail !== undefined ? { billingEmail: parsed.billingEmail } : {}),
+      ...(parsed.country !== undefined ? { country: parsed.country } : {}),
       ...(parsed.timezone !== undefined ? { timezone: parsed.timezone } : {}),
+      ...(parsed.defaultLocale !== undefined ? { defaultLocale: parsed.defaultLocale } : {}),
+      ...(parsed.currency !== undefined ? { currency: parsed.currency } : {}),
       ...(parsed.businessType !== undefined ? { businessType: parsed.businessType } : {}),
       ...(parsed.studioName !== undefined ? { studioName: parsed.studioName } : {}),
       ...(parsed.assistantName !== undefined ? { assistantName: parsed.assistantName } : {}),

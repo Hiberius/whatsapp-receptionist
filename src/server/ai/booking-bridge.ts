@@ -49,7 +49,6 @@ import {
   questionFor,
   readAnswer,
   reply,
-  withConfirmation,
   type FlowReply,
   type StateDraft,
   type Turn,
@@ -356,18 +355,15 @@ export class BookingBridgeService {
         bookingSource: 'whatsapp_ai',
         now: input.occurredAt,
         requireCalendarSync: false,
-        sendConfirmation: true,
+        // The reply below is the confirmation: a second message would only repeat it.
+        sendConfirmation: false,
       });
       await this.clearState(turn);
 
       return reply(
-        withConfirmation(
-          messages.booking.booked(
-            slot.serviceName,
-            formatWhen(slot.start, slot.timezone, turn.locale),
-          ),
-          appointment.confirmationQueued,
-          messages,
+        messages.booking.booked(
+          slot.serviceName,
+          formatWhen(slot.start, slot.timezone, turn.locale),
         ),
         'appointment_created',
         { appointmentId: appointment.appointmentId, serviceId: slot.serviceId, slot },
@@ -578,17 +574,13 @@ export class BookingBridgeService {
         scheduledAt: new Date(slot.start),
         durationMinutes: slot.durationMinutes,
         requireCalendarSync: false,
-        sendConfirmation: true,
+        sendConfirmation: false,
         now: input.occurredAt,
       });
       await this.clearState(turn);
 
       return reply(
-        withConfirmation(
-          messages.reschedule.moved(formatWhen(slot.start, slot.timezone, turn.locale)),
-          result.notificationQueued,
-          messages,
-        ),
+        messages.reschedule.moved(formatWhen(slot.start, slot.timezone, turn.locale)),
         'appointment_rescheduled',
         { appointmentId: result.appointmentId, slot },
       );
@@ -677,17 +669,13 @@ export class BookingBridgeService {
       tenantId: input.tenantId,
       appointmentId: appointment.appointmentId,
       requireCalendarSync: false,
-      sendCancellation: true,
+      sendCancellation: false,
       now: input.occurredAt,
     });
     await this.clearState(turn);
 
     return reply(
-      withConfirmation(
-        messages.cancellation.cancelled(appointmentLabel(appointment, messages, turn.locale)),
-        result.notificationQueued,
-        messages,
-      ),
+      messages.cancellation.cancelled(appointmentLabel(appointment, messages, turn.locale)),
       'appointment_cancelled',
       { appointmentId: result.appointmentId },
     );

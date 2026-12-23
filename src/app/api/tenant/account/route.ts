@@ -1,12 +1,9 @@
-// Fatto da Claude Code l'8 maggio 2026.
-// GDPR Art. 17 — tenant account deletion (soft delete + 30gg grace).
+// GDPR Art. 17: closing a business account.
 //
-// DELETE: l'owner conferma con la frase di sicurezza per programmare la
-//   cancellazione definitiva tra 30 giorni. Il tenant viene marcato
-//   `status='cancelled'` e `deleted_at = now() + 30d`. Un job cron
-//   giornaliero (api/internal/jobs/gdpr-hard-delete) eseguira' l'hard
-//   delete CASCADE.
-// POST: annulla la deletion entro il grace period.
+// DELETE: the owner types the confirmation phrase. The account is marked
+//   cancelled and `deleted_at` is set 30 days ahead; the daily job
+//   gdpr-hard-delete erases everything once that date has passed.
+// POST: cancels the deletion within those 30 days.
 
 import { type NextRequest } from 'next/server';
 import { z } from 'zod';
@@ -31,9 +28,8 @@ export async function DELETE(request: NextRequest): Promise<Response> {
   return jsonHandler(async (context) => {
     const session = await requireSession();
 
-    // Rate limit GDPR Art. 17: 1 richiesta di hard-delete / 24h per utente.
-    // Applicato PRIMA della validazione body cosi' un attaccante non puo'
-    // brute-forzare la confirmation phrase.
+    // Before the body is validated, so the confirmation phrase cannot be
+    // guessed by brute force.
     await applyRateLimit('gdprDelete', { kind: 'userId', value: session.userId });
 
     DeleteAccountBodySchema.parse(await readJsonBody(request));
@@ -46,11 +42,6 @@ export async function DELETE(request: NextRequest): Promise<Response> {
         userAgent: request.headers.get('user-agent'),
       },
     });
-
-    // TODO email service: spedire conferma owner@tenant.it con
-    // istruzioni per annullamento entro 30gg. Pattern: vedere
-    // src/server/appointments/notifications.ts per i job email asincroni
-    // quando il provider verra' integrato.
 
     return result;
   }, request);

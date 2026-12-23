@@ -1,4 +1,3 @@
-// Fatto da Claude Code il 27 aprile 2026.
 import { type NextRequest } from 'next/server';
 
 import { jsonHandler } from '@/lib/api/json';

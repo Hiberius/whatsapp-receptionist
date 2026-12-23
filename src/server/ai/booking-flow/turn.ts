@@ -135,14 +135,6 @@ export function isConflict(error: unknown): boolean {
   return error instanceof AppError && error.code === 'conflict';
 }
 
-export function withConfirmation(
-  text: string,
-  isQueued: boolean | undefined,
-  messages: CustomerMessages,
-): string {
-  return isQueued ? `${text} ${messages.confirmationFollows}` : text;
-}
-
 /** What goes into the message metadata: no name and no phone number. */
 export function describeRequest(request: StructuredBookingRequest): Record<string, unknown> {
   const { customerName: _name, customerPhone: _phone, ...rest } = storeBookingRequest(request);

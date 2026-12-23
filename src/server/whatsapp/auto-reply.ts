@@ -99,7 +99,7 @@ type AutoReplyGuardrail = {
   reason: string;
 };
 
-/** Sottoinsieme di Pino usato qui, iniettabile nei test. */
+/** The part of Pino used here, small enough to fake in tests. */
 export interface AutoReplyLogger {
   error(obj: Record<string, unknown>, msg: string): void;
 }
@@ -125,11 +125,11 @@ export class WhatsAppAutoReplyService implements WhatsAppAutoReplyHandler {
       log?: AutoReplyLogger;
     } = {},
   ) {
-    this.autoReplyEnabled = options.autoReplyEnabled ?? env.AMBROGIO_AI_AUTOREPLY_ENABLED;
+    this.autoReplyEnabled = options.autoReplyEnabled ?? env.AI_AUTOREPLY_ENABLED;
     this.replyOrchestrator = options.replyOrchestrator ?? createReplyOrchestrator();
     this.bookingBridge = options.bookingBridge ?? null;
     this.voiceTranscriptMinConfidence =
-      options.voiceTranscriptMinConfidence ?? env.AMBROGIO_VOICE_STT_MIN_CONFIDENCE;
+      options.voiceTranscriptMinConfidence ?? env.VOICE_STT_MIN_CONFIDENCE;
     this.usageLimits = options.usageLimits ?? null;
     this.escalation = options.escalation ?? createDefaultEscalation(repository);
     this.log = options.log ?? logger;
@@ -146,9 +146,9 @@ export class WhatsAppAutoReplyService implements WhatsAppAutoReplyHandler {
   }
 
   /**
-   * L'escalation non e' nel percorso critico del webhook: se fallisce, il
-   * messaggio resta analizzato e l'eventuale risposta gia' accodata. Rilanciare
-   * qui farebbe ritentare l'intero inbound per un errore di notifica.
+   * A failed handoff must not fail the webhook: the message is already analysed
+   * and the reply may already be queued. Throwing here would process the whole
+   * message again because of a notification.
    */
   private async escalateIfNeeded(
     input: WhatsAppAutoReplyInput,
@@ -441,9 +441,9 @@ function evaluateAutoReplyGuardrail(
 }
 
 /**
- * Attiva l'escalation senza dover toccare le factory dei worker: il repository
- * WhatsApp e' gia' il notificatore WhatsApp del cliente. Senza credenziali
- * Supabase (test, build) resta null, come per l'AI context provider.
+ * Turns the handoff on without touching the workers: the WhatsApp repository can
+ * already write to the customer. Without Supabase credentials (tests, build) it
+ * stays null, like the AI context provider.
  */
 function createDefaultEscalation(
   repository: WhatsAppAutoReplyRepository,
@@ -456,8 +456,8 @@ function createDefaultEscalation(
 }
 
 /**
- * Senza guardrail l'intent `human_handoff` arriva dal classificatore: e' il
- * cliente che ha chiesto esplicitamente una persona.
+ * Without a safety signal, `human_handoff` comes from the classifier: the
+ * customer asked for a person.
  */
 function toEscalationReason(
   guardrail: AutoReplyGuardrail | null,

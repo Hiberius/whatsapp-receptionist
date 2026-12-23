@@ -1,8 +1,5 @@
-// Fatto da Claude Code l'8 maggio 2026.
-// GDPR Art. 15 — tenant data export.
-//
-// Owner/admin scarica un JSON con tutti i dati del tenant (21 tabelle).
-// Rate limit: 1 export / 24h (Upstash con fallback memoria).
+// GDPR Art. 15: an owner or admin downloads everything the business holds, as
+// one JSON file. Once every 24 hours.
 
 import { type NextRequest, NextResponse } from 'next/server';
 
@@ -23,7 +20,7 @@ export async function GET(request: NextRequest): Promise<Response> {
     const session = await requireSession();
 
     if (session.role !== 'owner' && session.role !== 'admin') {
-      // Non leakiamo info: 404 invece di 403 (anti-enumeration GDPR).
+      // 404 and not 403: say nothing about what exists.
       return jsonError({ requestId, status: 404, code: 'not_found' });
     }
 

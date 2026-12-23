@@ -48,7 +48,6 @@ export const englishMessages: CustomerMessages = {
     slotTaken:
       'Sorry, someone just took that time. Tell me the service again and I will look for another one.',
   },
-  confirmationFollows: 'You will get a written confirmation here too.',
   dropped: 'No problem, nothing has changed.',
   appointmentNotFound:
     'I cannot find an upcoming appointment for this number. I have asked the team to check, and they will write to you here.',

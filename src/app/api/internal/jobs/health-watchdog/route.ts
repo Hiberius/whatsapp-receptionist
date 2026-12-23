@@ -7,10 +7,10 @@ import { createHealthWatchdogService } from '@/server/monitoring/health-watchdog
 export const runtime = 'nodejs';
 
 /**
- * Sorveglia la coda di uscita e avvisa quando smette di essere drenata.
+ * Watches the outgoing queue and raises the alarm when it stops draining.
  *
- * Deliberatamente separato dal worker dell'outbox: se fosse lo stesso job, un
- * worker fermo impedirebbe anche l'allarme sul worker fermo.
+ * A job of its own on purpose: if it ran inside the outbox worker, a stopped
+ * worker would also stop the alarm about the stopped worker.
  */
 export async function POST(request: NextRequest): Promise<NextResponse> {
   return jsonHandler(async () => {

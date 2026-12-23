@@ -1,23 +1,17 @@
 import type { MetadataRoute } from 'next';
 
+import { PRODUCT_NAME } from '@/lib/brand';
+
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: 'Ambrogio.ai',
-    short_name: 'Ambrogio',
-    description:
-      'Reception AI sempre attiva per studi e PMI italiane. WhatsApp, voce, prenotazioni automatiche.',
-    start_url: '/',
+    name: PRODUCT_NAME,
+    short_name: 'Receptionist',
+    description: 'An open-source AI receptionist for WhatsApp.',
+    start_url: '/dashboard',
     display: 'standalone',
-    background_color: '#f8faf8',
-    theme_color: '#0d766e',
-    lang: 'it-IT',
-    icons: [
-      {
-        src: '/favicon.ico',
-        sizes: 'any',
-        type: 'image/x-icon',
-      },
-    ],
-    categories: ['business', 'productivity'],
+    background_color: '#f6f4f1',
+    theme_color: '#1d1a1e',
+    lang: 'en',
+    icons: [{ src: '/icon.svg', sizes: 'any', type: 'image/svg+xml' }],
   };
 }

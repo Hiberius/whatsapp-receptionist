@@ -1,9 +1,3 @@
-// Logica della schermata "Servizi e listino": conversione euro↔centesimi,
-// validazione della bozza, patch differenziale e chiamate REST.
-//
-// Il prezzo viaggia in centesimi interi come nel resto del codebase: i test
-// coprono gli input che rompono l'aritmetica in virgola mobile.
-
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -13,7 +7,6 @@ import {
   centsToPriceInput,
   createService,
   formatDuration,
-  formatPrice,
   parseDurationMinutes,
   parsePriceToCents,
   toServiceDraft,
@@ -25,8 +18,8 @@ import {
 
 const SERVICE: ServiceView = {
   id: 'svc-1',
-  name: 'Pulizia dentale',
-  description: 'Igiene professionale',
+  name: 'Check-up and cleaning',
+  description: 'With polishing',
   durationMinutes: 45,
   priceCents: 8000,
   active: true,
@@ -34,10 +27,10 @@ const SERVICE: ServiceView = {
 
 function draft(overrides: Partial<ServiceDraft> = {}): ServiceDraft {
   return {
-    name: 'Pulizia dentale',
-    description: 'Igiene professionale',
+    name: 'Check-up and cleaning',
+    description: 'With polishing',
     durationMinutes: '45',
-    price: '80,00',
+    price: '80',
     active: true,
     ...overrides,
   };
@@ -49,7 +42,7 @@ describe('parsePriceToCents', () => {
     expect(parsePriceToCents('   ')).toBeNull();
   });
 
-  it('converts whole euros to cents', () => {
+  it('converts whole amounts to cents', () => {
     expect(parsePriceToCents('35')).toBe(3500);
   });
 
@@ -70,7 +63,7 @@ describe('parsePriceToCents', () => {
   it('rejects more than two decimals, negatives and free text', () => {
     expect(parsePriceToCents('35,555')).toBe('invalid');
     expect(parsePriceToCents('-5')).toBe('invalid');
-    expect(parsePriceToCents('gratis')).toBe('invalid');
+    expect(parsePriceToCents('free')).toBe('invalid');
   });
 });
 
@@ -89,17 +82,18 @@ describe('parseDurationMinutes', () => {
   });
 });
 
-describe('centsToPriceInput / formatPrice / formatDuration', () => {
-  it('renders cents back into an editable euro value', () => {
+describe('centsToPriceInput and formatDuration', () => {
+  it('writes cents back the way people type them', () => {
     expect(centsToPriceInput(null)).toBe('');
-    expect(centsToPriceInput(3500)).toBe('35,00');
-    expect(centsToPriceInput(5)).toBe('0,05');
-    expect(centsToPriceInput(3550)).toBe('35,50');
+    expect(centsToPriceInput(3500)).toBe('35');
+    expect(centsToPriceInput(5)).toBe('0.05');
+    expect(centsToPriceInput(3550)).toBe('35.50');
   });
 
-  it('says explicitly when no price is set instead of showing zero', () => {
-    expect(formatPrice(null)).toBe('Prezzo non indicato');
-    expect(formatPrice(3500)).toContain('35,00');
+  it('reads back what it writes, to the cent', () => {
+    for (const cents of [0, 5, 115, 829, 3550, 1_000_000]) {
+      expect(parsePriceToCents(centsToPriceInput(cents))).toBe(cents);
+    }
   });
 
   it('renders durations longer than an hour in hours and minutes', () => {
@@ -112,10 +106,10 @@ describe('centsToPriceInput / formatPrice / formatDuration', () => {
 describe('toServiceDraft', () => {
   it('maps a saved service into editable form fields', () => {
     expect(toServiceDraft(SERVICE)).toEqual({
-      name: 'Pulizia dentale',
-      description: 'Igiene professionale',
+      name: 'Check-up and cleaning',
+      description: 'With polishing',
       durationMinutes: '45',
-      price: '80,00',
+      price: '80',
       active: true,
     });
   });
@@ -130,13 +124,13 @@ describe('toServiceDraft', () => {
 
 describe('validateServiceDraft', () => {
   it('normalizes a valid draft, trimming text and converting the price', () => {
-    const validation = validateServiceDraft(draft({ name: '  Sbiancamento  ', price: '120,90' }));
+    const validation = validateServiceDraft(draft({ name: '  Whitening  ', price: '120,90' }));
 
     expect(validation).toEqual({
       ok: true,
       value: {
-        name: 'Sbiancamento',
-        description: 'Igiene professionale',
+        name: 'Whitening',
+        description: 'With polishing',
         durationMinutes: 45,
         priceCents: 12090,
         active: true,
@@ -241,7 +235,7 @@ describe('service requests', () => {
 
     const result = await createService({
       service: {
-        name: 'Pulizia dentale',
+        name: 'Check-up and cleaning',
         description: null,
         durationMinutes: 45,
         priceCents: 8000,
@@ -253,7 +247,7 @@ describe('service requests', () => {
     expect(call?.[0]).toBe(SERVICES_ENDPOINT);
     expect(call?.[1]?.method).toBe('POST');
     expect(JSON.parse(String(call?.[1]?.body))).toEqual({
-      name: 'Pulizia dentale',
+      name: 'Check-up and cleaning',
       description: null,
       durationMinutes: 45,
       priceCents: 8000,
@@ -295,11 +289,11 @@ describe('service requests', () => {
 
     expect(result).toEqual({
       ok: false,
-      message: 'Non hai i permessi per completare questa operazione.',
+      message: 'Only an owner or an admin can do this.',
     });
   });
 
-  it('falls back to the operation message on an unmapped error', async () => {
+  it('says something went wrong when the code is not one it knows', async () => {
     mockJsonResponse(
       { ok: false, error: { code: 'internal', message: 'Internal server error' } },
       { status: 500 },
@@ -307,7 +301,7 @@ describe('service requests', () => {
 
     const result = await createService({
       service: {
-        name: 'Pulizia dentale',
+        name: 'Check-up and cleaning',
         description: null,
         durationMinutes: 45,
         priceCents: null,
@@ -317,7 +311,7 @@ describe('service requests', () => {
 
     expect(result).toEqual({
       ok: false,
-      message: 'Non siamo riusciti a creare il servizio. Riprova tra poco.',
+      message: 'Something went wrong on our side. Try again in a moment.',
     });
   });
 });

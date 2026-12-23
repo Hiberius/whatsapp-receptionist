@@ -160,7 +160,6 @@ describe('UsageLimitsService.checkAutoReplyAllowed', () => {
 describe('UsageLimitsService.registerInboundConversation', () => {
   it('counts a customer once a month, on their first message', async () => {
     const repository = new FakeUsageRepository({ plan: 'starter' });
-    repository.firstMessageId = 'message_1';
     const service = new UsageLimitsService(repository, DEFAULT_USAGE_LIMITS_CONFIG);
     const register = (messageId: string) =>
       service.registerInboundConversation({
@@ -220,7 +219,7 @@ function makeService(input?: {
 }
 
 class FakeUsageRepository implements UsageLimitsRepository {
-  firstMessageId: string | null = null;
+  private readonly inboundMessages: string[] = [];
   readonly incrementCalls: Array<Parameters<UsageLimitsRepository['incrementUsage']>[0]> = [];
 
   constructor(
@@ -259,8 +258,9 @@ class FakeUsageRepository implements UsageLimitsRepository {
     };
   }
 
-  async firstInboundMessageId(): Promise<string | null> {
-    return this.firstMessageId;
+  async hasOtherInboundMessage({ messageId }: { messageId: string }): Promise<boolean> {
+    this.inboundMessages.push(messageId);
+    return this.inboundMessages.some((id) => id !== messageId);
   }
 
   async incrementUsage(

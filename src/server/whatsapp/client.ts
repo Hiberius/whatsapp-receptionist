@@ -54,9 +54,8 @@ export class Dialog360WhatsAppClient implements WhatsAppMessageSender {
       apiKey?: string;
       fetcher?: FetchLike;
       /**
-       * Invocato quando il provider rifiuta la chiave (401/403). Serve a chi
-       * mantiene una cache di credenziali per scartare subito un valore stale
-       * invece di riprovarlo fino alla scadenza del TTL.
+       * Called when the provider refuses the key (401 or 403), so a cache can drop it
+       * right away instead of trying it until it expires.
        */
       onAuthFailure?: () => void;
     } = {},
@@ -151,16 +150,12 @@ export class Dialog360WhatsAppClient implements WhatsAppMessageSender {
 }
 
 /**
- * Credenziali WhatsApp per tenant.
- *
- * Il client nasceva senza configurazione e ricadeva su `env.WHATSAPP_API_KEY`:
- * una sola chiave globale, quindi un solo numero WhatsApp per tutti i tenant.
- * Identità di brand, quota di invio e rischio di ban erano condivisi, e il
- * secondo cliente pagante avrebbe risposto dal numero del primo.
+ * WhatsApp credentials, one set per business: a shared key would mean one number
+ * for everybody, with one sending limit and one risk of being banned.
  */
 export type WhatsAppCredentials = {
   readonly apiKey: string;
-  /** `global` segnala una configurazione legacy da migrare, non lo stato normale. */
+  /** `global` marks an old configuration that still has to be moved. */
   readonly source: 'tenant' | 'global';
 };
 
@@ -178,9 +173,8 @@ type CredentialsLogger = {
 };
 
 /**
- * 5 minuti: evita di rileggere e decifrare la chiave a ogni messaggio di una
- * stessa raffica, e allo stesso tempo fa sparire da sola una chiave ruotata o
- * revocata senza bisogno di riavviare il processo.
+ * 5 minutes: no need to read and decrypt the key for every message of a burst,
+ * and a rotated or revoked key disappears by itself without a restart.
  */
 const CREDENTIALS_CACHE_TTL_MS = 5 * 60 * 1000;
 
@@ -245,7 +239,7 @@ export class TenantWhatsAppCredentialsResolver implements WhatsAppCredentialsRes
 
     this.log.warn(
       { tenantId, hasIntegration: credentials !== null },
-      'Nessuna credenziale WhatsApp sul tenant: fallback alla chiave globale, configurazione da migrare',
+      'This business has no WhatsApp credentials: using the global key, which should be replaced',
     );
 
     return { apiKey: globalApiKey, source: 'global' };
@@ -277,8 +271,8 @@ export class SupabaseWhatsAppCredentialsStore implements WhatsAppCredentialsStor
   }
 
   private supabase(): ReturnType<typeof createSupabaseAdminClient> {
-    // Client creato al primo uso: costruirlo nel campo farebbe fallire
-    // l'import del modulo negli ambienti senza credenziali Supabase.
+    // Created on first use: building it here would make the import fail where
+    // there are no Supabase credentials.
     this.client ??= createSupabaseAdminClient();
 
     return this.client;
@@ -312,10 +306,7 @@ export class TenantWhatsAppMessageSenderResolver implements WhatsAppMessageSende
 
 let sharedCredentialsResolver: WhatsAppCredentialsResolver | null = null;
 
-/**
- * Istanza condivisa di processo: la cache ha senso solo se sopravvive alla
- * singola invocazione del worker.
- */
+/** Shared by the process: a cache is only useful if it outlives one job. */
 export function whatsAppCredentialsResolver(): WhatsAppCredentialsResolver {
   sharedCredentialsResolver ??= new TenantWhatsAppCredentialsResolver(
     new SupabaseWhatsAppCredentialsStore(),
@@ -324,7 +315,7 @@ export function whatsAppCredentialsResolver(): WhatsAppCredentialsResolver {
   return sharedCredentialsResolver;
 }
 
-/** Da chiamare quando un tenant collega o scollega il proprio numero. */
+/** Call it whenever a business connects or disconnects its number. */
 export function invalidateWhatsAppCredentials(tenantId: string): void {
   sharedCredentialsResolver?.invalidate(tenantId);
 }

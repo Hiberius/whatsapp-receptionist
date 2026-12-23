@@ -5,6 +5,9 @@
  * then a daily job deletes it. One of its customers is deleted at once: they
  * have no login and nothing to change their mind about.
  *
+ * An account can be kept only before the grace period ends, and deleted only
+ * after. The database checks both, so the two can never cross.
+ *
  * Audio files are erased before the rows. If storage is down nothing is lost
  * track of, and the same request can be made again.
  */
@@ -53,9 +56,11 @@ export interface GdprDeleteRepository {
     exists: boolean;
   }>;
   scheduleTenantSoftDelete(input: { tenantId: string; deletedAt: Date }): Promise<void>;
-  clearTenantSoftDelete(tenantId: string): Promise<boolean>;
+  /** False when the grace period is over: from then on the deletion can be running. */
+  clearTenantSoftDelete(input: { tenantId: string; now: Date }): Promise<boolean>;
   listTenantsDueForHardDelete(now: Date): Promise<ScheduledTenantDeletion[]>;
-  hardDeleteTenant(tenantId: string): Promise<void>;
+  /** False when the business is not due for deletion. */
+  hardDeleteTenant(input: { tenantId: string; now: Date }): Promise<boolean>;
   countCustomerRows(input: {
     tenantId: string;
     customerPhone: string;
@@ -139,10 +144,14 @@ export class GdprDeleteService {
       throw new AppError('conflict', 'No deletion request to cancel');
     }
 
-    const cleared = await this.repository.clearTenantSoftDelete(input.session.tenantId);
+    const now = input.now ?? new Date();
+    const cleared = await this.repository.clearTenantSoftDelete({
+      tenantId: input.session.tenantId,
+      now,
+    });
 
     if (!cleared) {
-      throw new AppError('not_found', 'Tenant deletion request not found');
+      throw new AppError('conflict', 'The grace period is over: the account is being deleted');
     }
 
     await this.repository.recordAuditLog({
@@ -154,7 +163,7 @@ export class GdprDeleteService {
       ipAddress: input.actor?.ipAddress ?? null,
       userAgent: input.actor?.userAgent ?? null,
       metadata: {
-        cancelledAt: (input.now ?? new Date()).toISOString(),
+        cancelledAt: now.toISOString(),
         previousScheduledHardDeleteAt: status.deletedAt,
       },
     });
@@ -179,7 +188,10 @@ export class GdprDeleteService {
     }
 
     await this.media.eraseTenant(input.tenantId);
-    await this.repository.hardDeleteTenant(input.tenantId);
+
+    if (!(await this.repository.hardDeleteTenant({ tenantId: input.tenantId, now }))) {
+      throw new AppError('conflict', 'Tenant is no longer due for deletion');
+    }
 
     // The business no longer exists, so the record of its deletion has no owner.
     await this.repository.recordAuditLog({
@@ -268,6 +280,8 @@ export class GdprDeleteService {
   }
 }
 
+type TenantAt = { tenantId: string; now: Date };
+
 export class SupabaseGdprDeleteRepository implements GdprDeleteRepository {
   private readonly supabase = createSupabaseAdminClient();
 
@@ -308,7 +322,7 @@ export class SupabaseGdprDeleteRepository implements GdprDeleteRepository {
     }
   }
 
-  async clearTenantSoftDelete(tenantId: string): Promise<boolean> {
+  async clearTenantSoftDelete({ tenantId, now }: TenantAt): Promise<boolean> {
     const { data, error } = await this.supabase
       .from('tenants')
       .update({
@@ -317,6 +331,7 @@ export class SupabaseGdprDeleteRepository implements GdprDeleteRepository {
         updated_at: new Date().toISOString(),
       })
       .eq('id', tenantId)
+      .gt('deleted_at', now.toISOString())
       .select('id');
 
     if (error) {
@@ -343,13 +358,20 @@ export class SupabaseGdprDeleteRepository implements GdprDeleteRepository {
     }));
   }
 
-  async hardDeleteTenant(tenantId: string): Promise<void> {
+  async hardDeleteTenant({ tenantId, now }: TenantAt): Promise<boolean> {
     // Every other table goes with it, except audit_log, which stays without an owner.
-    const { error } = await this.supabase.from('tenants').delete().eq('id', tenantId);
+    const { data, error } = await this.supabase
+      .from('tenants')
+      .delete()
+      .eq('id', tenantId)
+      .lte('deleted_at', now.toISOString())
+      .select('id');
 
     if (error) {
       throw toRepositoryError('Failed to hard delete tenant', error);
     }
+
+    return (data ?? []).length > 0;
   }
 
   async countCustomerRows(input: {

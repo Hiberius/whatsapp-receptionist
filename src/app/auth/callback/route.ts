@@ -8,29 +8,21 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 /**
- * Atterraggio del magic link.
+ * Where the link in the email lands.
  *
- * `magic-link.ts` e `sign-up.ts` configurano entrambi
- * `emailRedirectTo = ${NEXT_PUBLIC_APP_URL}/auth/callback`, ma la route non
- * esisteva: ogni link inviato per email finiva su 404 e nessuno poteva
- * completare l'accesso.
- *
- * Supabase può consegnare la sessione in due forme a seconda della
- * configurazione del progetto: `?code=` (flusso PKCE) oppure
- * `?token_hash=&type=` (link di verifica). Gestiamo entrambe perché quale
- * delle due arrivi dipende da impostazioni lato Supabase che non controlliamo
- * dal codice.
+ * Supabase delivers the session in one of two ways, depending on the settings
+ * of the project: `?code=` (PKCE) or `?token_hash=&type=`. Both are handled.
  */
 export async function GET(request: NextRequest): Promise<NextResponse> {
   const { searchParams, origin } = request.nextUrl;
 
   const next = safeDestination(searchParams.get('next'));
 
-  // Supabase segnala i fallimenti (link scaduto, già usato) via query string.
+  // Expired or used links come back as an error in the query string.
   const providerError = searchParams.get('error_description') ?? searchParams.get('error');
   if (providerError) {
-    logger.warn({ providerError }, 'Auth callback ricevuto con errore dal provider');
-    return NextResponse.redirect(new URL(loginWithError('link_non_valido'), origin));
+    logger.warn({ providerError }, 'Sign-in link refused by the provider');
+    return NextResponse.redirect(new URL(loginWithError('invalid_link'), origin));
   }
 
   const supabase = await createSupabaseServerClient();
@@ -39,8 +31,8 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   if (code) {
     const { error } = await supabase.auth.exchangeCodeForSession(code);
     if (error) {
-      logger.warn({ err: error }, 'Scambio del code per la sessione fallito');
-      return NextResponse.redirect(new URL(loginWithError('link_non_valido'), origin));
+      logger.warn({ err: error }, 'Sign-in code could not be exchanged for a session');
+      return NextResponse.redirect(new URL(loginWithError('invalid_link'), origin));
     }
     return NextResponse.redirect(new URL(next, origin));
   }
@@ -53,14 +45,14 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       type: type as 'magiclink' | 'signup' | 'email' | 'recovery' | 'invite',
     });
     if (error) {
-      logger.warn({ err: error }, 'Verifica OTP fallita');
-      return NextResponse.redirect(new URL(loginWithError('link_non_valido'), origin));
+      logger.warn({ err: error }, 'Sign-in token could not be verified');
+      return NextResponse.redirect(new URL(loginWithError('invalid_link'), origin));
     }
     return NextResponse.redirect(new URL(next, origin));
   }
 
-  logger.warn('Auth callback invocato senza code né token_hash');
-  return NextResponse.redirect(new URL(loginWithError('link_incompleto'), origin));
+  logger.warn('Sign-in link without code or token');
+  return NextResponse.redirect(new URL(loginWithError('incomplete_link'), origin));
 }
 
 function loginWithError(reason: string): string {

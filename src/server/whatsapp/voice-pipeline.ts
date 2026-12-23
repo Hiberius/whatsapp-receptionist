@@ -47,8 +47,7 @@ export class WhatsAppVoicePipelineWorker {
       lockTtlSeconds?: number;
       sttModel?: string;
       autoReplyHandler?: WhatsAppAutoReplyHandler;
-      // Fatto da Claude Code 2026-04-27: usage limits opzionale per
-      // incrementare il counter `voice_messages_count` post-trascrizione.
+      // Optional: counts transcribed voice notes.
       usageLimits?: UsageLimitsService;
     } = {},
   ) {}
@@ -60,7 +59,7 @@ export class WhatsAppVoicePipelineWorker {
       now?: Date;
     } = {},
   ): Promise<ProcessWhatsAppVoiceJobsResult> {
-    const lockId = input.lockId ?? `ambrogio-voice-${crypto.randomUUID()}`;
+    const lockId = input.lockId ?? `voice-${crypto.randomUUID()}`;
     const jobs = await this.repository.claimReadyJobs({
       limit: input.limit ?? this.options.defaultLimit ?? 5,
       lockId,
@@ -118,10 +117,8 @@ export class WhatsAppVoicePipelineWorker {
       const media = await this.mediaDownloader.downloadMedia({
         mediaId: job.mediaId,
         expectedMimeType: job.mediaMimeType,
-        // Senza `tenantId` il downloader ricade sulla chiave WhatsApp globale:
-        // il media di un tenant verrebbe scaricato con le credenziali di un
-        // altro, e su un account 360dialog diverso da quello proprietario la
-        // richiesta fallisce.
+        // Without `tenantId` the download uses the global WhatsApp key: the wrong
+        // account for this file, so the request would fail.
         tenantId: job.tenantId,
       });
       const stored = await this.mediaStorage.storeVoiceMedia({
@@ -168,8 +165,8 @@ export class WhatsAppVoicePipelineWorker {
         },
       });
 
-      // Fatto da Claude Code 2026-04-27: il vocale e' stato trascritto, conta
-      // verso il limite voce del piano. Errori non bloccano il flusso.
+      // Transcribed, so it counts towards the plan. A failure here does not stop
+      // the flow.
       if (this.options.usageLimits) {
         try {
           await this.options.usageLimits.registerVoiceMessage({
@@ -261,8 +258,7 @@ export class WhatsAppVoicePipelineWorker {
 }
 
 export function createWhatsAppVoicePipelineWorker(): WhatsAppVoicePipelineWorker {
-  // Fatto da Claude Code 2026-04-27: usage limits agganciato all'auto-reply
-  // anche dal voice worker, cosi' il blocco rispetta sempre il piano.
+  // The same usage limits as text messages.
   const usageLimits = createUsageLimitsService();
 
   return new WhatsAppVoicePipelineWorker(

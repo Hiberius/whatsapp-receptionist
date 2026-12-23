@@ -1,5 +1,4 @@
-// Fatto da Claude Code l'8 maggio 2026.
-// Contact form pubblico: niente sessione, rate-limit per IP.
+// Public contact form: no session, limited by IP.
 
 import { type NextRequest } from 'next/server';
 import { z } from 'zod';
@@ -24,8 +23,7 @@ const ContactBodySchema = z
 
 export async function POST(request: NextRequest): Promise<Response> {
   return jsonHandler(async (context) => {
-    // Rate limit anti-spam: 5 / minuto / IP. Applicato per primo per
-    // evitare di toccare il DB quando un attaccante floodda.
+    // First of all, so a flood never reaches the database.
     await applyRateLimit('contactForm', { kind: 'ip', value: context.ipAddress });
 
     const parsed = ContactBodySchema.parse(await readJsonBody(request));

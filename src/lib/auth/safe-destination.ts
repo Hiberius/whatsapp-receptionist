@@ -1,21 +1,17 @@
 export const DEFAULT_AUTH_DESTINATION = '/dashboard';
 
 /**
- * Valida la destinazione post-login proveniente dal parametro `next`.
+ * Checks the `next` parameter used after sign-in.
  *
- * `next` arriva dalla query string, quindi è input non fidato: senza controllo
- * sarebbe un open redirect particolarmente efficace per il phishing, perché
- * porta la vittima fuori dominio subito dopo un login legittimo, sfruttando la
- * fiducia costruita da un flusso appena riuscito.
+ * It comes from the query string, so it is untrusted: unchecked, it would be an
+ * open redirect at the best possible moment for a phishing page, right after a
+ * genuine sign-in.
  *
- * Accettiamo solo path relativi alla nostra origin. I casi rifiutati non sono
- * ipotetici: `//host` è protocol-relative e il browser lo tratta come
- * assoluto, e alcuni browser normalizzano `\` in `/` durante il parsing
- * dell'URL, così `/\evil.example` diventa `//evil.example`.
+ * Only paths on our own origin are accepted. The rejected cases are real:
+ * browsers read `//host` as an absolute URL, and some turn `\` into `/`, so
+ * `/\evil.example` becomes `//evil.example`.
  *
- * Vive in un modulo separato dalla route perché Next.js consente ai file
- * `route.ts` solo export riconosciuti (gli handler HTTP e poche config):
- * esportare l'helper dalla route stessa fa fallire la build.
+ * A separate module because Next.js only lets `route.ts` files export handlers.
  */
 export function safeDestination(candidate: string | null): string {
   if (!candidate) return DEFAULT_AUTH_DESTINATION;

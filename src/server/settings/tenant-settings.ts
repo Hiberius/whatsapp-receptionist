@@ -1,5 +1,6 @@
 import { AppError } from '@/lib/errors/app-error';
 import type { AuthSession } from '@/lib/auth/session';
+import { DEFAULT_ASSISTANT_NAME, DEFAULT_CURRENCY, DEFAULT_LOCALE } from '@/lib/i18n/language';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 
 export type TenantProfile = {
@@ -21,6 +22,7 @@ export type TenantConfigSettings = {
   phone: string | null;
   email: string | null;
   defaultLocale: string;
+  currency: string;
   aiDisclosureEnabled: boolean;
   autoReplyEnabled: boolean;
   voiceMessagesEnabled: boolean;
@@ -76,6 +78,7 @@ export type TenantSettingsPatch = Partial<{
   phone: string | null;
   email: string | null;
   defaultLocale: string;
+  currency: string;
   aiDisclosureEnabled: boolean;
   autoReplyEnabled: boolean;
   voiceMessagesEnabled: boolean;
@@ -159,6 +162,7 @@ type TenantConfigUpsert = {
   phone: string | null;
   email: string | null;
   defaultLocale: string;
+  currency: string;
   aiDisclosureEnabled: boolean;
   autoReplyEnabled: boolean;
   voiceMessagesEnabled: boolean;
@@ -430,6 +434,7 @@ export class SupabaseTenantSettingsRepository implements TenantSettingsRepositor
           'phone',
           'email',
           'default_locale',
+          'currency',
           'ai_disclosure_enabled',
           'auto_reply_enabled',
           'voice_messages_enabled',
@@ -507,6 +512,7 @@ export class SupabaseTenantSettingsRepository implements TenantSettingsRepositor
         phone: input.phone,
         email: input.email,
         default_locale: input.defaultLocale,
+        currency: input.currency,
         ai_disclosure_enabled: input.aiDisclosureEnabled,
         auto_reply_enabled: input.autoReplyEnabled,
         voice_messages_enabled: input.voiceMessagesEnabled,
@@ -699,6 +705,7 @@ type TenantConfigRow = {
   phone: string | null;
   email: string | null;
   default_locale: string;
+  currency: string;
   ai_disclosure_enabled: boolean;
   auto_reply_enabled: boolean;
   voice_messages_enabled: boolean;
@@ -744,6 +751,7 @@ const CONFIG_PATCH_KEYS = [
   'phone',
   'email',
   'defaultLocale',
+  'currency',
   'aiDisclosureEnabled',
   'autoReplyEnabled',
   'voiceMessagesEnabled',
@@ -818,6 +826,7 @@ function normalizeConfigPatch(
       patch.defaultLocale !== undefined
         ? normalizeLocale(patch.defaultLocale)
         : current.defaultLocale,
+    currency: patch.currency !== undefined ? normalizeCurrency(patch.currency) : current.currency,
     aiDisclosureEnabled: patch.aiDisclosureEnabled ?? current.aiDisclosureEnabled,
     autoReplyEnabled: patch.autoReplyEnabled ?? current.autoReplyEnabled,
     voiceMessagesEnabled: patch.voiceMessagesEnabled ?? current.voiceMessagesEnabled,
@@ -996,12 +1005,13 @@ function configFromRow(row: TenantConfigRow | null, tenantName: string): TenantC
   return {
     id: row?.id ?? null,
     studioName: row?.studio_name ?? tenantName,
-    assistantName: row?.assistant_name ?? 'Ambrogio',
+    assistantName: row?.assistant_name ?? DEFAULT_ASSISTANT_NAME,
     city: row?.city ?? null,
     address: row?.address ?? null,
     phone: row?.phone ?? null,
     email: row?.email ?? null,
-    defaultLocale: row?.default_locale ?? 'it-IT',
+    defaultLocale: row?.default_locale ?? DEFAULT_LOCALE,
+    currency: row?.currency ?? DEFAULT_CURRENCY,
     aiDisclosureEnabled: row?.ai_disclosure_enabled ?? true,
     autoReplyEnabled: row?.auto_reply_enabled ?? false,
     voiceMessagesEnabled: row?.voice_messages_enabled ?? true,
@@ -1100,11 +1110,21 @@ function normalizeLocale(value: string): string {
   return normalized;
 }
 
+function normalizeCurrency(value: string): string {
+  const normalized = normalizeRequiredText(value, 'Currency', 3).toUpperCase();
+
+  if (!/^[A-Z]{3}$/.test(normalized)) {
+    throw new AppError('bad_request', 'Currency must be a three-letter code');
+  }
+
+  return normalized;
+}
+
 function normalizeTimezone(value: string): string {
   const normalized = normalizeRequiredText(value, 'Timezone', 80);
 
   try {
-    new Intl.DateTimeFormat('it-IT', { timeZone: normalized });
+    new Intl.DateTimeFormat('en', { timeZone: normalized });
   } catch (error) {
     throw new AppError('bad_request', 'Timezone is invalid', {
       cause: error,

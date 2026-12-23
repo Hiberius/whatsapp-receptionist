@@ -1,7 +1,5 @@
-// Fatto da Claude Code il 27 aprile 2026.
-//
-// Invio manuale operatore. Owner/admin possono inviare un messaggio
-// free-form WhatsApp dentro la finestra 24h, rispettando opt-out.
+// A person answers from the inbox: free text, inside the 24-hour window, never
+// to a customer who opted out.
 
 import { type NextRequest } from 'next/server';
 import { z } from 'zod';
