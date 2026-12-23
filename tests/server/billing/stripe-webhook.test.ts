@@ -1,12 +1,7 @@
-// Fatto da Claude Code il 27 aprile 2026.
-//
-// Test webhook Stripe: handleWebhookEvent gestisce idempotency, mappa eventi
-// subscription/invoice/checkout, deriva plan dal price ID e su delete riporta
-// il tenant a trial+cancelled.
+// Stripe events: repeated ones are ignored, the plan comes from the price ID,
+// and a deleted subscription puts the business back on the trial, cancelled.
 
-/* eslint-disable no-restricted-syntax -- Test fixtures: i payload Stripe.Event
-sono costruiti come literal JSON e castati a `Stripe.Event` per riprodurre la
-struttura del webhook. La validazione runtime non aggiungerebbe valore in test. */
+/* eslint-disable no-restricted-syntax -- Stripe events are minimal cast literals */
 
 import { describe, expect, it } from 'vitest';
 import type Stripe from 'stripe';
@@ -302,7 +297,7 @@ function makeService(tenants: TenantBillingRow[]): {
 function makeTenantRow(overrides: Partial<TenantBillingRow> = {}): TenantBillingRow {
   const base: TenantBillingRow = {
     id: TENANT_ID,
-    name: 'Studio Ambrogio',
+    name: 'Studio Aurora',
     billingEmail: 'studio@example.com',
     plan: 'trial' as BillingPlan,
     status: 'active' as BillingTenantStatus,

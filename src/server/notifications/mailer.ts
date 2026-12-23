@@ -12,7 +12,7 @@ import { env } from '@/lib/env';
 import { AppError } from '@/lib/errors/app-error';
 import { logger } from '@/lib/logging/logger';
 
-// ---------- Contratto ----------
+// ---------- Contract ----------
 
 export const emailMessageSchema = z
   .object({
@@ -60,10 +60,8 @@ export interface EmailSenderConfig {
   log: MailerLogger;
 }
 
-const NOOP_LOG_MESSAGE = 'EMAIL NON SPEDITA — trasporto email non configurato (NoopEmailSender)';
+const NOOP_LOG_MESSAGE = 'Email not sent: RESEND_API_KEY is not set';
 const NOOP_TEXT_PREVIEW_CHARS = 500;
-
-// ---------- Utilità ----------
 
 function parseMessage(message: EmailMessage): EmailMessage {
   const parsed = emailMessageSchema.safeParse(message);

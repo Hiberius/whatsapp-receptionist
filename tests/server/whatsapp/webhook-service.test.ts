@@ -128,7 +128,7 @@ describe('WhatsAppWebhookService', () => {
       tenantId: 'tenant_1',
     });
     repository.tenantConfigs.set('tenant_1', {
-      assistantName: 'Ambrogio',
+      assistantName: 'Ava',
       aiDisclosureEnabled: true,
       autoReplyEnabled: true,
       defaultLocale: 'it-IT',
@@ -151,7 +151,7 @@ describe('WhatsAppWebhookService', () => {
     expect(repository.outboxJobs[0]?.payload).toMatchObject({
       type: 'text',
       text: {
-        body: expect.stringContaining('sono Ambrogio'),
+        body: expect.stringContaining('sono Ava'),
       },
     });
     expect(repository.usageIncrements).toEqual([
@@ -172,7 +172,7 @@ describe('WhatsAppWebhookService', () => {
       tenantId: 'tenant_1',
     });
     repository.tenantConfigs.set('tenant_1', {
-      assistantName: 'Ambrogio',
+      assistantName: 'Ava',
       aiDisclosureEnabled: true,
       autoReplyEnabled: true,
       defaultLocale: 'it-IT',
@@ -223,7 +223,7 @@ describe('WhatsAppWebhookService', () => {
       tenantId: 'tenant_1',
     });
     repository.tenantConfigs.set('tenant_1', {
-      assistantName: 'Ambrogio',
+      assistantName: 'Ava',
       aiDisclosureEnabled: true,
       autoReplyEnabled: true,
       defaultLocale: 'it-IT',
@@ -438,7 +438,7 @@ class FakeWhatsAppWebhookRepository implements WhatsAppWebhookRepository {
   async getTenantMessagingConfig(tenantId: string): Promise<TenantMessagingConfig> {
     return (
       this.tenantConfigs.get(tenantId) ?? {
-        assistantName: 'Ambrogio',
+        assistantName: 'Ava',
         aiDisclosureEnabled: true,
         autoReplyEnabled: false,
         defaultLocale: 'it-IT',

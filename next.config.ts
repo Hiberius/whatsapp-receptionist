@@ -61,7 +61,7 @@ const nextConfig: NextConfig = {
     ],
   },
   experimental: {
-    optimizePackageImports: ['@anthropic-ai/sdk', 'stripe', '@supabase/supabase-js'],
+    optimizePackageImports: ['stripe', '@supabase/supabase-js'],
   },
   async headers() {
     return [

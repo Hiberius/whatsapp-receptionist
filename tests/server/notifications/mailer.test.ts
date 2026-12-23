@@ -18,7 +18,7 @@ type LogEntry = {
   msg: string;
 };
 
-/** Logger fake che registra gli argomenti ricevuti, così le assert leggono il contenuto reale. */
+/** Keeps what it is given, so the assertions read the real content. */
 function createRecordingLogger(): { log: MailerLogger; entries: LogEntry[] } {
   const entries: LogEntry[] = [];
 
@@ -34,7 +34,7 @@ function createRecordingLogger(): { log: MailerLogger; entries: LogEntry[] } {
 
 type FetchCall = { url: string; init: RequestInit };
 
-/** Fetch fake che registra url e init di ogni chiamata. */
+/** Keeps the address and the options of every call. */
 function createRecordingFetch(response: () => Response): {
   fetchFn: FetchLike;
   calls: FetchCall[];
@@ -60,8 +60,8 @@ function jsonResponse(body: unknown, status = 200): Response {
 const message: EmailMessage = {
   to: 'mario.rossi@studio.it',
   subject: 'Escalation richiesta',
-  text: 'Un cliente ha chiesto di parlare con un operatore.',
-  html: '<p>Un cliente ha chiesto di parlare con un operatore.</p>',
+  text: 'A customer asked for a person.',
+  html: '<p>A customer asked for a person.</p>',
 };
 
 function readPayload(call: FetchCall): Record<string, unknown> {
@@ -79,7 +79,7 @@ describe('ResendEmailSender', () => {
 
     const sender = new ResendEmailSender({
       apiKey: 'test-key',
-      from: 'Ambrogio.ai <hello@ambrogio.ai>',
+      from: 'WhatsApp Receptionist <hello@example.com>',
       apiUrl: 'https://api.resend.test/emails',
       fetchFn,
       log,
@@ -97,11 +97,11 @@ describe('ResendEmailSender', () => {
     });
 
     expect(readPayload(call)).toEqual({
-      from: 'Ambrogio.ai <hello@ambrogio.ai>',
+      from: 'WhatsApp Receptionist <hello@example.com>',
       to: ['mario.rossi@studio.it'],
       subject: 'Escalation richiesta',
-      text: 'Un cliente ha chiesto di parlare con un operatore.',
-      html: '<p>Un cliente ha chiesto di parlare con un operatore.</p>',
+      text: 'A customer asked for a person.',
+      html: '<p>A customer asked for a person.</p>',
     });
 
     expect(result).toEqual({
@@ -111,13 +111,13 @@ describe('ResendEmailSender', () => {
     });
   });
 
-  it('mappa replyTo su reply_to solo quando valorizzato', async () => {
+  it('sends reply_to only when there is one', async () => {
     const { fetchFn, calls } = createRecordingFetch(() => jsonResponse({ id: 'msg_456' }));
     const { log } = createRecordingLogger();
 
     const sender = new ResendEmailSender({
       apiKey: 'test-key',
-      from: 'Ambrogio.ai <hello@ambrogio.ai>',
+      from: 'WhatsApp Receptionist <hello@example.com>',
       apiUrl: 'https://api.resend.test/emails',
       fetchFn,
       log,
@@ -128,7 +128,7 @@ describe('ResendEmailSender', () => {
     expect(readPayload(calls[0]!)).toMatchObject({ reply_to: 'operatore@studio.it' });
   });
 
-  it('lancia AppError upstream_error e logga quando Resend risponde con errore HTTP', async () => {
+  it('throws upstream_error and logs it when Resend answers with an error', async () => {
     const { fetchFn, calls } = createRecordingFetch(
       () => new Response('domain not verified', { status: 422 }),
     );
@@ -136,7 +136,7 @@ describe('ResendEmailSender', () => {
 
     const sender = new ResendEmailSender({
       apiKey: 'test-key',
-      from: 'Ambrogio.ai <hello@ambrogio.ai>',
+      from: 'WhatsApp Receptionist <hello@example.com>',
       apiUrl: 'https://api.resend.test/emails',
       fetchFn,
       log,
@@ -157,13 +157,13 @@ describe('ResendEmailSender', () => {
     });
   });
 
-  it('rifiuta una risposta Resend senza id', async () => {
+  it('refuses an answer from Resend without an id', async () => {
     const { fetchFn } = createRecordingFetch(() => jsonResponse({ unexpected: true }));
     const { log } = createRecordingLogger();
 
     const sender = new ResendEmailSender({
       apiKey: 'test-key',
-      from: 'Ambrogio.ai <hello@ambrogio.ai>',
+      from: 'WhatsApp Receptionist <hello@example.com>',
       apiUrl: 'https://api.resend.test/emails',
       fetchFn,
       log,
@@ -172,19 +172,19 @@ describe('ResendEmailSender', () => {
     await expect(sender.send(message)).rejects.toBeInstanceOf(AppError);
   });
 
-  it('rifiuta un destinatario non valido senza chiamare la rete', async () => {
+  it('refuses a wrong recipient without touching the network', async () => {
     const { fetchFn, calls } = createRecordingFetch(() => jsonResponse({ id: 'msg_789' }));
     const { log } = createRecordingLogger();
 
     const sender = new ResendEmailSender({
       apiKey: 'test-key',
-      from: 'Ambrogio.ai <hello@ambrogio.ai>',
+      from: 'WhatsApp Receptionist <hello@example.com>',
       apiUrl: 'https://api.resend.test/emails',
       fetchFn,
       log,
     });
 
-    await expect(sender.send({ ...message, to: 'non-una-email' })).rejects.toMatchObject({
+    await expect(sender.send({ ...message, to: 'not-an-email' })).rejects.toMatchObject({
       code: 'bad_request',
     });
     expect(calls).toHaveLength(0);
@@ -192,7 +192,7 @@ describe('ResendEmailSender', () => {
 });
 
 describe('NoopEmailSender', () => {
-  it('non spedisce e segnala nel log che l email NON è partita', async () => {
+  it('sends nothing and says in the log that the email did not leave', async () => {
     const { log, entries } = createRecordingLogger();
     const sender = new NoopEmailSender(log, 'resend_api_key_missing');
 
@@ -207,17 +207,17 @@ describe('NoopEmailSender', () => {
     expect(entries).toHaveLength(1);
     const entry = entries[0]!;
     expect(entry.level).toBe('warn');
-    expect(entry.msg).toContain('EMAIL NON SPEDITA');
+    expect(entry.msg).toContain('Email not sent');
     expect(entry.obj).toMatchObject({
       reason: 'resend_api_key_missing',
       delivered: false,
       recipientMasked: 'm***@studio.it',
       subject: 'Escalation richiesta',
-      textPreview: 'Un cliente ha chiesto di parlare con un operatore.',
+      textPreview: 'A customer asked for a person.',
     });
   });
 
-  it('valida comunque il messaggio', async () => {
+  it('still checks the message', async () => {
     const { log } = createRecordingLogger();
     const sender = new NoopEmailSender(log, 'resend_api_key_missing');
 
@@ -228,7 +228,7 @@ describe('NoopEmailSender', () => {
 });
 
 describe('createEmailSender', () => {
-  it('ricade sul Noop senza lanciare quando manca la API key', async () => {
+  it('writes to the log when the API key is missing', async () => {
     const { log, entries } = createRecordingLogger();
     const { fetchFn, calls } = createRecordingFetch(() => jsonResponse({ id: 'msg_000' }));
 
@@ -241,7 +241,7 @@ describe('createEmailSender', () => {
     expect(entries[0]?.obj).toMatchObject({ reason: 'resend_api_key_missing' });
   });
 
-  it('ricade sul Noop quando manca il mittente', async () => {
+  it('writes to the log when the sender is missing', async () => {
     const { log, entries } = createRecordingLogger();
 
     const sender = createEmailSender({ apiKey: 'test-key', from: '', log });
@@ -250,13 +250,13 @@ describe('createEmailSender', () => {
     expect(entries[0]?.obj).toMatchObject({ reason: 'resend_from_email_missing' });
   });
 
-  it('usa Resend quando la API key è configurata', async () => {
+  it('uses Resend when the API key is set', async () => {
     const { log } = createRecordingLogger();
     const { fetchFn, calls } = createRecordingFetch(() => jsonResponse({ id: 'msg_999' }));
 
     const sender = createEmailSender({
       apiKey: 'test-key',
-      from: 'Ambrogio.ai <hello@ambrogio.ai>',
+      from: 'WhatsApp Receptionist <hello@example.com>',
       apiUrl: 'https://api.resend.test/emails',
       fetchFn,
       log,
@@ -271,7 +271,7 @@ describe('createEmailSender', () => {
 });
 
 describe('sendEmailQuietly', () => {
-  it('assorbe il fallimento del sender e lo registra nel log', async () => {
+  it('survives a failed delivery and logs it', async () => {
     const { log, entries } = createRecordingLogger();
     const failing = {
       send: () => Promise.reject(new AppError('upstream_error', 'Resend down')),
@@ -292,13 +292,13 @@ describe('sendEmailQuietly', () => {
     });
   });
 
-  it('propaga il risultato quando la spedizione riesce', async () => {
+  it('returns the result when the email leaves', async () => {
     const { log } = createRecordingLogger();
     const { fetchFn } = createRecordingFetch(() => jsonResponse({ id: 'msg_ok' }));
 
     const sender = createEmailSender({
       apiKey: 'test-key',
-      from: 'Ambrogio.ai <hello@ambrogio.ai>',
+      from: 'WhatsApp Receptionist <hello@example.com>',
       apiUrl: 'https://api.resend.test/emails',
       fetchFn,
       log,
@@ -319,8 +319,8 @@ describe('maskRecipient', () => {
     expect(maskRecipient('mario.rossi@studio.it')).toBe('m***@studio.it');
   });
 
-  it('non espone nulla per input senza local part', () => {
+  it('shows nothing of an address without a name part', () => {
     expect(maskRecipient('@studio.it')).toBe('***');
-    expect(maskRecipient('non-una-email')).toBe('***');
+    expect(maskRecipient('not-an-email')).toBe('***');
   });
 });

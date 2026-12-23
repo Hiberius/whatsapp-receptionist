@@ -9,12 +9,8 @@ const sql = readdirSync(migrationsDir)
   .join('\n');
 
 /**
- * Le tabelle da controllare vengono ricavate dalle migration stesse.
- *
- * Prima erano una lista scritta a mano: una tabella nuova creata senza RLS, e
- * senza aggiungerla alla lista, passava il gate senza che nessuno se ne
- * accorgesse. Un controllo che ignora ciò che non conosce protegge solo il
- * passato.
+ * The tables come from the migrations themselves. A list written by hand would
+ * let a new table without row level security through, because nobody added it.
  */
 const declaredTables = [...sql.matchAll(/create table if not exists public\.(\w+)/g)]
   .map((match) => match[1])
@@ -22,7 +18,7 @@ const declaredTables = [...sql.matchAll(/create table if not exists public\.(\w+
   .sort();
 
 if (declaredTables.length === 0) {
-  console.error('Nessuna tabella trovata nelle migration: il controllo non sta leggendo nulla.');
+  console.error('No table found in the migrations: this check is reading nothing.');
   process.exit(1);
 }
 
@@ -31,7 +27,7 @@ const missing = declaredTables.filter(
 );
 
 if (missing.length > 0) {
-  console.error(`Tabelle senza Row Level Security: ${missing.join(', ')}`);
+  console.error(`Tables without row level security: ${missing.join(', ')}`);
   process.exit(1);
 }
 
@@ -50,7 +46,7 @@ if (
   )
 ) {
   console.error(
-    'La definizione effettiva di current_tenant_role() deve usare solo i ruoli tenant consentiti in app_metadata.',
+    'current_tenant_role() must read only the allowed roles, and only from app_metadata.',
   );
   process.exit(1);
 }

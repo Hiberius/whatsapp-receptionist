@@ -1,13 +1,11 @@
-// Test per SupabaseWhatsAppOutboxRepository: tutte e 4 le operazioni passano
-// per Supabase RPC. Mockiamo il client admin per verificare gli argomenti
-// passati e il mapping di errori in AppError(upstream_error).
+// The four operations go through database functions. Here we check their
+// arguments, and that an error becomes AppError('upstream_error').
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AppError } from '@/lib/errors/app-error';
 
-// Mock del Supabase admin client. Esponiamo solo .rpc() che e' tutto cio'
-// che il repository utilizza.
+// `.rpc()` is all the repository uses.
 const rpcMock = vi.fn();
 const adminClientMock = { rpc: rpcMock };
 
@@ -115,11 +113,11 @@ describe('SupabaseWhatsAppOutboxRepository.claimReadyJobs', () => {
     });
     const repo = new SupabaseWhatsAppOutboxRepository();
 
-    // Act + Assert: deve lanciare un AppError con code upstream_error
+    // It throws an AppError with code upstream_error.
     await expect(
       repo.claimReadyJobs({ limit: 1, lockId: 'l', lockTtlSeconds: 30 }),
     ).rejects.toMatchObject({ code: 'upstream_error' });
-    // verifico anche che sia un AppError con expose=false
+    // And it keeps the details to itself.
     try {
       await repo.claimReadyJobs({ limit: 1, lockId: 'l', lockTtlSeconds: 30 });
     } catch (error) {

@@ -34,7 +34,7 @@ describe('WhatsAppAutoReplyService usage guard', () => {
   it('skips outbound when conversation limit is hit', async () => {
     const repository = new FakeAutoReplyRepository();
     repository.tenantConfigs.set('tenant_1', {
-      assistantName: 'Ambrogio',
+      assistantName: 'Ava',
       aiDisclosureEnabled: true,
       autoReplyEnabled: true,
       defaultLocale: 'it-IT',
@@ -86,7 +86,7 @@ describe('WhatsAppAutoReplyService usage guard', () => {
   it('lets the auto-reply proceed when usage is under the limit', async () => {
     const repository = new FakeAutoReplyRepository();
     repository.tenantConfigs.set('tenant_1', {
-      assistantName: 'Ambrogio',
+      assistantName: 'Ava',
       aiDisclosureEnabled: true,
       autoReplyEnabled: true,
       defaultLocale: 'it-IT',
@@ -133,7 +133,7 @@ function makeYesReplyOrchestrator(): ReplyOrchestrator {
     async createReply(): Promise<ReplyPlan> {
       return {
         shouldReply: true,
-        replyText: 'Sono Ambrogio. La visita parte da 50 euro.',
+        replyText: 'I am Ava. A visit starts at $50.',
         classification: {
           intent: 'pricing_question',
           confidence: 0.95,

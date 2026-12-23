@@ -36,16 +36,14 @@ ENV NEXT_TELEMETRY_DISABLED=1
 # Build args for public env vars that must be baked at build time.
 # Pass these via --build-arg or docker compose build args.
 ARG NEXT_PUBLIC_APP_URL=https://your-domain.com
-ARG NEXT_PUBLIC_APP_NAME=Ambrogio.ai
+ARG NEXT_PUBLIC_APP_NAME="WhatsApp Receptionist"
 ARG NEXT_PUBLIC_SUPABASE_URL=https://placeholder.supabase.co
 ARG NEXT_PUBLIC_SUPABASE_ANON_KEY=placeholder
-ARG NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=placeholder
 
 ENV NEXT_PUBLIC_APP_URL=$NEXT_PUBLIC_APP_URL
 ENV NEXT_PUBLIC_APP_NAME=$NEXT_PUBLIC_APP_NAME
 ENV NEXT_PUBLIC_SUPABASE_URL=$NEXT_PUBLIC_SUPABASE_URL
 ENV NEXT_PUBLIC_SUPABASE_ANON_KEY=$NEXT_PUBLIC_SUPABASE_ANON_KEY
-ENV NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=$NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY
 
 # Placeholders so the build does not throw on missing server-side env vars.
 # Real values are injected at runtime via docker compose / Kubernetes secrets.
@@ -83,6 +81,10 @@ COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/.next/static    ./.next/static
 COPY --from=builder --chown=nextjs:nodejs /app/public          ./public
 
+# The scheduler runs from the same image (see docker-compose.yml)
+COPY --chown=nextjs:nodejs scripts/scheduler.mjs ./scripts/scheduler.mjs
+COPY --chown=nextjs:nodejs vercel.json           ./vercel.json
+
 USER nextjs
 
 EXPOSE 3000
@@ -92,6 +94,6 @@ ENV HOSTNAME=0.0.0.0
 
 # Health check — relies on /api/health returning 200
 HEALTHCHECK --interval=30s --timeout=10s --start-period=20s --retries=3 \
-  CMD wget -qO- http://localhost:3000/api/health || exit 1
+  CMD wget -qO- http://127.0.0.1:3000/api/health || exit 1
 
 CMD ["node", "server.js"]

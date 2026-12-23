@@ -1,7 +1,4 @@
-// Fatto da Claude Code il 27 aprile 2026.
-//
-// Test per UsageLimitsService: snapshot, soft warning a 80%, hard block a
-// 100%, conversation counter mensile e voice limit.
+// The plan limits: the count, the warning at 80%, the stop at 100%, voice notes.
 
 import { describe, expect, it } from 'vitest';
 

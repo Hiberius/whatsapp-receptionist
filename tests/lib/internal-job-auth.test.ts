@@ -6,45 +6,45 @@ import {
 } from '@/lib/security/internal-job-auth';
 
 const CONFIG: InternalJobAuthConfig = {
-  headerName: 'x-ambrogio-job-secret',
+  headerName: 'x-job-secret',
   headerSecret: 'header_secret_value',
   cronSecret: 'cron_secret_value',
 };
 
 describe('assertInternalJobAuth', () => {
-  it('accetta lo scheduler Vercel, che invia Authorization: Bearer', () => {
+  it('accepts Vercel Cron, which sends Authorization: Bearer', () => {
     const headers = new Headers({ authorization: 'Bearer cron_secret_value' });
 
     expect(() => assertInternalJobAuth(headers, CONFIG)).not.toThrow();
   });
 
-  it('accetta il trigger self-hosted con header custom', () => {
-    const headers = new Headers({ 'x-ambrogio-job-secret': 'header_secret_value' });
+  it('accepts your own scheduler, which sends the custom header', () => {
+    const headers = new Headers({ 'x-job-secret': 'header_secret_value' });
 
     expect(() => assertInternalJobAuth(headers, CONFIG)).not.toThrow();
   });
 
-  it('rifiuta una richiesta senza credenziali', () => {
+  it('refuses a request without credentials', () => {
     expect(() => assertInternalJobAuth(new Headers(), CONFIG)).toThrow(
       'Invalid internal job secret',
     );
   });
 
-  it('rifiuta un bearer token errato', () => {
+  it('refuses a wrong bearer token', () => {
     const headers = new Headers({ authorization: 'Bearer wrong_value___' });
 
     expect(() => assertInternalJobAuth(headers, CONFIG)).toThrow('Invalid internal job secret');
   });
 
-  it('rifiuta il segreto corretto presentato senza lo schema Bearer', () => {
+  it('refuses the right secret without the Bearer scheme', () => {
     const headers = new Headers({ authorization: 'cron_secret_value' });
 
     expect(() => assertInternalJobAuth(headers, CONFIG)).toThrow('Invalid internal job secret');
   });
 
-  it('non accetta il segreto cron sull_header custom e viceversa', () => {
+  it('does not accept one secret in the place of the other', () => {
     expect(() =>
-      assertInternalJobAuth(new Headers({ 'x-ambrogio-job-secret': 'cron_secret_value' }), CONFIG),
+      assertInternalJobAuth(new Headers({ 'x-job-secret': 'cron_secret_value' }), CONFIG),
     ).toThrow('Invalid internal job secret');
 
     expect(() =>
@@ -52,9 +52,9 @@ describe('assertInternalJobAuth', () => {
     ).toThrow('Invalid internal job secret');
   });
 
-  it('ricade sul segreto header quando CRON_SECRET non è configurato', () => {
+  it('uses the header secret when CRON_SECRET is not set', () => {
     const singleSecret: InternalJobAuthConfig = {
-      headerName: 'x-ambrogio-job-secret',
+      headerName: 'x-job-secret',
       headerSecret: 'only_secret_value',
       cronSecret: 'only_secret_value',
     };
@@ -67,9 +67,9 @@ describe('assertInternalJobAuth', () => {
     ).not.toThrow();
   });
 
-  it('fallisce in modo esplicito se nessun segreto è configurato', () => {
+  it('says so when no secret is configured', () => {
     const unconfigured: InternalJobAuthConfig = {
-      headerName: 'x-ambrogio-job-secret',
+      headerName: 'x-job-secret',
       headerSecret: '',
       cronSecret: '',
     };

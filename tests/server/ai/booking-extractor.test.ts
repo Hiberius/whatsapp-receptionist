@@ -8,7 +8,7 @@ import {
 } from '@/server/ai/booking-extractor';
 import type { BookingSlot } from '@/server/appointments/booking';
 
-// Lunedi 27 aprile 2026. Tutte le attese temporali sono ancorate a questo istante.
+// Monday 27 April 2026. Every expected time counts from here.
 const now = new Date('2026-04-27T07:00:00.000Z');
 
 const extractor = new RuleBasedBookingRequestExtractor();
@@ -190,7 +190,7 @@ describe('explicit dates', () => {
     expect(result.signals).toEqual(expect.arrayContaining(['date_explicit_month']));
   });
 
-  it('resolves numeric dates and honours an explicit year', async () => {
+  it('resolves numeric dates and honors an explicit year', async () => {
     const implicitYear = await extract('Prenotiamo per il 15/05');
     const explicitYear = await extract('Ci vediamo il 15/05/2027');
     const shortYear = await extract('Ci vediamo il 15/05/27');
@@ -294,8 +294,8 @@ describe('tenant timezone', () => {
       timezone: 'Pacific/Auckland',
     });
 
-    // A Roma sono gia' le 00:30 del 15, ad Auckland le 10:30 del 15:
-    // "domani" e' il 16 a Roma e il 16 ad Auckland, ma su istanti UTC diversi.
+    // It is already 00:30 on the 15th in Rome and 10:30 on the 15th in Auckland:
+    // "domani" is the 16th in both, at different UTC times.
     expect(rome.datePreference?.from.toISOString()).toBe('2026-07-16T08:00:00.000Z');
     expect(auckland.datePreference?.from.toISOString()).toBe('2026-07-15T22:00:00.000Z');
   });

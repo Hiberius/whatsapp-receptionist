@@ -1,7 +1,5 @@
-// Fatto da Claude Code il 27 aprile 2026.
-//
-// Test del fetcher centrale: envelope success/error, network error,
-// JSON invalido, payload non aderente allo schema.
+// The fetcher used in the browser: success and error envelopes, network
+// failures, broken JSON, answers that do not match the schema.
 
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
 import { z } from 'zod';

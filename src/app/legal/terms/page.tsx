@@ -19,7 +19,7 @@ export default function TermsPage() {
         <p>
           [Company name] runs this service, which answers WhatsApp messages and takes appointments
           on behalf of a business. The software is open source: the{' '}
-          <a href={`${REPOSITORY_URL}/blob/main/LICENSE`}>MIT licence</a> covers the code, these
+          <a href={`${REPOSITORY_URL}/blob/main/LICENSE`}>MIT license</a> covers the code, these
           terms cover the service.
         </p>
 

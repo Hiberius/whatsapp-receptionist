@@ -25,11 +25,8 @@ interface FluentBuilder {
 const state: {
   fromCalls: string[];
   /**
-   * Ogni `.eq()` intercettato, con colonna e valore.
-   *
-   * Senza questa registrazione il fake accettava qualunque catena di query e
-   * rimuovere un filtro `tenant_id` dal codice di produzione lasciava i test
-   * verdi: l'isolamento fra tenant non era coperto da nulla.
+   * Every `.eq()`, with its column and value. Without this record the fake took
+   * any chain, and removing a `tenant_id` filter from the code left the tests green.
    */
   eqCalls: Array<{ table: string; column: unknown; value: unknown }>;
   insertOps: Array<{ table: string; payload: unknown }>;
@@ -38,7 +35,7 @@ const state: {
   singleQueue: FromResult[];
   // Coda per .maybeSingle() in ordine FIFO
   maybeSingleQueue: FromResult[];
-  // Per chain update/upsert che si chiude con .eq(...).eq(...)
+  // For updates and upserts that end with `.eq(...).eq(...)`.
   updateError: unknown;
 } = {
   fromCalls: [],
@@ -71,7 +68,7 @@ function makeBuilder(table: string): FluentBuilder {
     update: (payload: unknown) => {
       lastOp = 'update';
       state.updateOps.push({ table, payload });
-      // chain che chiude su .eq().eq() — thenable per await
+      // Ends with `.eq().eq()` and is awaited.
       const tail: FluentBuilder & {
         then: (resolve: (value: { error: unknown }) => void) => void;
       } = {
@@ -339,7 +336,7 @@ describe('SupabaseWhatsAppWebhookRepository.getTenantMessagingConfig', () => {
     // Act
     const config = await repo.getTenantMessagingConfig('tenant_default');
 
-    // Assert: i default sono cablati nel repository
+    // The defaults are in the repository.
     expect(config).toEqual({
       assistantName: 'Ava',
       aiDisclosureEnabled: true,
@@ -389,19 +386,15 @@ describe('SupabaseWhatsAppWebhookRepository.incrementUsage', () => {
 });
 
 /**
- * Isolamento fra tenant sul percorso WhatsApp.
- *
- * È il percorso più esposto del prodotto: i dati arrivano da un webhook
- * pubblico e vengono scritti e riletti in `service_role`, che scavalca la Row
- * Level Security. L'unico presidio a runtime contro una fuga di dati fra
- * tenant sono i filtri `tenant_id` scritti a mano in questa repository.
+ * Messages come from a public webhook and are written with the service role,
+ * which row level security does not stop. These filters keep businesses apart.
  */
 describe('SupabaseWhatsAppWebhookRepository — isolamento tenant', () => {
   function tenantFilters(): Array<{ table: string; column: unknown; value: unknown }> {
     return state.eqCalls.filter((call) => call.column === 'tenant_id');
   }
 
-  it('filtra per tenant quando legge la configurazione di messaggistica', async () => {
+  it('filters by business when it reads the messaging settings', async () => {
     state.maybeSingleQueue.push({ data: null, error: null });
     const repo = new SupabaseWhatsAppWebhookRepository();
 
@@ -414,7 +407,7 @@ describe('SupabaseWhatsAppWebhookRepository — isolamento tenant', () => {
     });
   });
 
-  it('filtra per tenant quando verifica lo stato di opt-out di un cliente', async () => {
+  it('filters by business when it checks an opt-out', async () => {
     state.maybeSingleQueue.push({ data: null, error: null });
     const repo = new SupabaseWhatsAppWebhookRepository();
 
@@ -424,9 +417,8 @@ describe('SupabaseWhatsAppWebhookRepository — isolamento tenant', () => {
       customerIdentifier: '393331112233',
     });
 
-    // Senza il filtro tenant, lo stesso numero di telefono presente presso due
-    // clienti diversi condividerebbe l'opt-out: la revoca del consenso di uno
-    // silenzierebbe le comunicazioni dell'altro.
+    // Without it, a number known to two businesses would share the opt-out: leaving
+    // one would silence the other.
     expect(tenantFilters()).toContainEqual({
       table: 'opt_outs',
       column: 'tenant_id',
@@ -434,7 +426,7 @@ describe('SupabaseWhatsAppWebhookRepository — isolamento tenant', () => {
     });
   });
 
-  it('non emette filtri riferiti a un tenant diverso da quello richiesto', async () => {
+  it('never filters by a business other than the one asked for', async () => {
     state.maybeSingleQueue.push({ data: null, error: null });
     const repo = new SupabaseWhatsAppWebhookRepository();
 

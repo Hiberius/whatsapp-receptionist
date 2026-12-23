@@ -33,7 +33,7 @@ describe('WhatsAppAutoReplyService', () => {
   it('queues a gated AI reply for clear voice transcripts', async () => {
     const repository = new FakeAutoReplyRepository();
     repository.tenantConfigs.set('tenant_1', {
-      assistantName: 'Ambrogio',
+      assistantName: 'Ava',
       aiDisclosureEnabled: true,
       autoReplyEnabled: true,
       defaultLocale: 'it-IT',
@@ -64,7 +64,7 @@ describe('WhatsAppAutoReplyService', () => {
     expect(repository.outboxJobs[0]?.payload).toMatchObject({
       type: 'text',
       text: {
-        body: expect.stringContaining('sono Ambrogio'),
+        body: expect.stringContaining('sono Ava'),
       },
       metadata: {
         inboundSource: 'voice_transcript',
@@ -75,7 +75,7 @@ describe('WhatsAppAutoReplyService', () => {
   it('does not auto-reply when a voice transcript is uncertain', async () => {
     const repository = new FakeAutoReplyRepository();
     repository.tenantConfigs.set('tenant_1', {
-      assistantName: 'Ambrogio',
+      assistantName: 'Ava',
       aiDisclosureEnabled: true,
       autoReplyEnabled: true,
       defaultLocale: 'it-IT',
@@ -112,7 +112,7 @@ describe('WhatsAppAutoReplyService', () => {
   it('stores AI token and cost telemetry from LLM reply plans', async () => {
     const repository = new FakeAutoReplyRepository();
     repository.tenantConfigs.set('tenant_1', {
-      assistantName: 'Ambrogio',
+      assistantName: 'Ava',
       aiDisclosureEnabled: false,
       autoReplyEnabled: true,
       defaultLocale: 'it-IT',
@@ -201,7 +201,7 @@ class FakeAutoReplyRepository implements WhatsAppAutoReplyRepository {
   async getTenantMessagingConfig(tenantId: string): Promise<TenantMessagingConfig> {
     return (
       this.tenantConfigs.get(tenantId) ?? {
-        assistantName: 'Ambrogio',
+        assistantName: 'Ava',
         aiDisclosureEnabled: true,
         autoReplyEnabled: false,
         defaultLocale: 'it-IT',

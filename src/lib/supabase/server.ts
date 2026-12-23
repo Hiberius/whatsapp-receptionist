@@ -21,8 +21,8 @@ export async function createSupabaseServerClient() {
       setAll(cookiesToSet) {
         cookiesToSet.forEach(({ name, value, options }) => {
           const supabaseOptions = (options ?? {}) as CookieOptions;
-          // I default sicuri vincono sui valori passati da Supabase per
-          // evitare downgrade di httpOnly/secure/sameSite.
+          // Ours win over what Supabase passes, so that nothing can turn off
+          // httpOnly, secure or sameSite.
           const merged: CookieOptions = {
             ...supabaseOptions,
             ...getSecureCookieOptions(),

@@ -19,9 +19,8 @@ interface Row {
 }
 
 /**
- * Repository in memoria che replica la semantica delle query reali:
- * `findByTenant` filtra per tenant, `findByPhoneNumberId` no (è il controllo
- * di proprietà, deliberatamente cross-tenant).
+ * In memory, with the meaning of the real queries: `findByTenant` filters by
+ * business and `findByPhoneNumberId` does not, because it checks who owns a number.
  */
 function createFakeRepository(seed: Row[] = []) {
   const rows: Row[] = [...seed];
@@ -89,7 +88,7 @@ describe('WhatsAppProvisioningService', () => {
     process.env.INTEGRATION_CREDENTIALS_ENCRYPTION_KEY = ENCRYPTION_KEY;
   });
 
-  it('collega un numero e rende il tenant risolvibile dal webhook', async () => {
+  it('connects a number, and the webhook finds its business', async () => {
     const { repository, rows } = createFakeRepository();
     const service = createWhatsAppProvisioningService(repository);
 
@@ -102,12 +101,12 @@ describe('WhatsAppProvisioningService', () => {
 
     expect(status.connected).toBe(true);
     expect(status.phoneNumberId).toBe('phone_123');
-    // È la colonna interrogata da `resolveTenantByPhoneNumberId`.
+    // The column read by `resolveTenantByPhoneNumberId`.
     expect(rows[0]?.external_account_id).toBe('phone_123');
     expect(rows[0]?.status).toBe('active');
   });
 
-  it('non restituisce mai la API key e la salva cifrata', async () => {
+  it('stores the API key encrypted and never returns it', async () => {
     const { repository, rows } = createFakeRepository();
     const service = createWhatsAppProvisioningService(repository);
 
@@ -123,10 +122,9 @@ describe('WhatsAppProvisioningService', () => {
     expect(JSON.stringify(rows[0]?.credentials)).not.toContain('super_secret_api_key');
   });
 
-  it('impedisce a un tenant di rivendicare il numero di un altro tenant', async () => {
-    // Senza questo controllo il tenant B intercetterebbe le conversazioni in
-    // arrivo del tenant A: `resolveTenantByPhoneNumberId` associa i messaggi
-    // al primo record attivo che corrisponde al phone_number_id.
+  it('refuses a number that belongs to another business', async () => {
+    // Without this, business B would receive the conversations of business A: the
+    // webhook gives each message to the first active record with that number.
     const { repository } = createFakeRepository([activeRow({ tenant_id: 'tenant_a' })]);
     const service = createWhatsAppProvisioningService(repository);
 
@@ -140,7 +138,7 @@ describe('WhatsAppProvisioningService', () => {
     ).rejects.toThrow('already connected to a');
   });
 
-  it('non rivela quale account detiene il numero conteso', async () => {
+  it('does not say who has the number', async () => {
     const { repository } = createFakeRepository([activeRow({ tenant_id: 'tenant_a' })]);
     const service = createWhatsAppProvisioningService(repository);
 
@@ -156,7 +154,7 @@ describe('WhatsAppProvisioningService', () => {
     expect((error as Error).message).not.toContain('tenant_a');
   });
 
-  it('consente di riassegnare un numero il cui collegamento è stato revocato', async () => {
+  it('gives a number to someone else once it is disconnected', async () => {
     const { repository } = createFakeRepository([
       activeRow({ tenant_id: 'tenant_a', status: 'revoked' }),
     ]);
@@ -172,7 +170,7 @@ describe('WhatsAppProvisioningService', () => {
     expect(status.connected).toBe(true);
   });
 
-  it('permette allo stesso tenant di aggiornare il proprio numero', async () => {
+  it('lets a business update its own number', async () => {
     const { repository, rows } = createFakeRepository([activeRow({ tenant_id: 'tenant_a' })]);
     const service = createWhatsAppProvisioningService(repository);
 
@@ -187,17 +185,17 @@ describe('WhatsAppProvisioningService', () => {
     expect(rows[0]?.external_display_id).toBe('+39 02 9999999');
   });
 
-  it('riporta lo stato scollegato quando il tenant non ha integrazioni', async () => {
+  it('reports a business without integrations as not connected', async () => {
     const { repository } = createFakeRepository();
     const service = createWhatsAppProvisioningService(repository);
 
-    const status = await service.getStatus('tenant_senza_integrazione');
+    const status = await service.getStatus('tenant_without_integration');
 
     expect(status.connected).toBe(false);
     expect(status.hasApiKey).toBe(false);
   });
 
-  it('revoca il collegamento senza cancellare la riga, preservando lo storico', async () => {
+  it('disconnects without deleting the row, so the history stays', async () => {
     const { repository, rows } = createFakeRepository([activeRow({ tenant_id: 'tenant_a' })]);
     const service = createWhatsAppProvisioningService(repository);
 
@@ -208,7 +206,7 @@ describe('WhatsAppProvisioningService', () => {
     expect(rows[0]?.status).toBe('revoked');
   });
 
-  it('rifiuta una API key vuota', async () => {
+  it('refuses an empty API key', async () => {
     const { repository } = createFakeRepository();
     const service = createWhatsAppProvisioningService(repository);
 

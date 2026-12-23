@@ -122,7 +122,7 @@ export class AiPromptSettingsService {
       tenantId: input.session.tenantId,
       promptKey: AI_PROMPT_KEY,
       version: nextVersionNumber(versions),
-      model: promptModel(),
+      model: env.ANTHROPIC_MODEL_PRIMARY,
       promptText,
       createdBy: input.session.userId,
     });
@@ -164,7 +164,7 @@ export class AiPromptSettingsService {
     });
 
     if (!activated) {
-      throw new AppError('not_found', 'Versione del prompt non trovata');
+      throw new AppError('not_found', 'That version of the instructions does not exist');
     }
 
     await this.repository.deactivateOtherVersions({
@@ -362,14 +362,6 @@ function buildSettings(input: {
 
 function nextVersionNumber(versions: AiPromptVersion[]): number {
   return versions.reduce((max, version) => Math.max(max, version.version), 0) + 1;
-}
-
-/**
- * `ANTHROPIC_MODEL_PRIMARY` may be empty but the `model` column is NOT NULL:
- * store `unset` instead of inventing an identifier.
- */
-function promptModel(): string {
-  return env.ANTHROPIC_MODEL_PRIMARY.trim() || 'unset';
 }
 
 function normalizePersona(value: string): string {

@@ -1,6 +1,4 @@
-/* eslint-disable no-restricted-syntax -- Test fixtures: payload SDI/Acube
-costruiti come literal JSON e castati a `Response`/tipi SDK per simulare il
-provider HTTP esterno. */
+/* eslint-disable no-restricted-syntax -- answers of the invoicing API are cast literals */
 
 import { describe, expect, it, vi } from 'vitest';
 

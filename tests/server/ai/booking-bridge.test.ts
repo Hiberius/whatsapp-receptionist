@@ -1,6 +1,4 @@
-/* eslint-disable no-restricted-syntax -- Test fixtures: il fake mock del booking
-service viene castato a `AppointmentBookingService` solo per soddisfare la
-firma del costruttore. La validazione runtime non aggiungerebbe valore in test. */
+/* eslint-disable no-restricted-syntax -- the fake service is cast to match the constructor */
 import { describe, expect, it } from 'vitest';
 
 import {

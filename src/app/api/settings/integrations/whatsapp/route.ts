@@ -21,7 +21,7 @@ const ConnectWhatsAppSchema = z
 /** Connecting or disconnecting a number changes the configuration of the business. */
 function assertCanManageIntegrations(role: string): void {
   if (role !== 'owner' && role !== 'admin') {
-    throw new AppError('forbidden', 'Solo owner e admin possono gestire le integrazioni');
+    throw new AppError('forbidden', 'Only an owner or an admin can change this');
   }
 }
 

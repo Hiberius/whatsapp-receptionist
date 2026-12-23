@@ -273,7 +273,7 @@ describe('WhatsAppAutoReplyService escalation wiring', () => {
     });
     expect(world.repository.conversations.get('tenant_1:conversation_1')?.status).toBe('escalated');
     expect(world.emailSender.sent[0]?.text).toContain('Sensitive message');
-    // Il guardrail blocca l'auto-reply: l'unico messaggio al cliente e' l'avviso di escalation.
+    // The guardrail stops the reply, so the customer gets the handoff notice alone.
     expect(repository.outboundMessages).toHaveLength(0);
     expect(world.notifier.enqueued).toHaveLength(1);
   });
@@ -301,7 +301,7 @@ describe('WhatsAppAutoReplyService escalation wiring', () => {
     expect(world.repository.conversations.get('tenant_1:conversation_1')?.status).toBe('escalated');
     expect(world.emailSender.sent[0]?.text).toContain('asked to talk to a person');
     expect(repository.outboxJobs).toHaveLength(1);
-    // L'auto-reply ha gia' scritto al cliente: nessun avviso di escalation aggiuntivo.
+    // The assistant has already written to the customer: no second notice.
     expect(world.notifier.inserted).toHaveLength(0);
   });
 
@@ -524,9 +524,8 @@ class FakeLogger {
 }
 
 /**
- * Registra le uscite dell'auto-reply separatamente da quelle dell'escalation:
- * e' l'unico modo per distinguere "il cliente ha ricevuto la risposta AI" da
- * "il cliente ha ricevuto l'avviso di escalation".
+ * Keeps the replies apart from the handoff notices. Otherwise a test could not
+ * tell which of the two the customer received.
  */
 class FakeAutoReplyRepository implements WhatsAppAutoReplyRepository {
   replyState: ConversationReplyState = conversationReplyState();
@@ -546,7 +545,7 @@ class FakeAutoReplyRepository implements WhatsAppAutoReplyRepository {
 
   async getTenantMessagingConfig(): Promise<TenantMessagingConfig> {
     return {
-      assistantName: 'Ambrogio',
+      assistantName: 'Ava',
       aiDisclosureEnabled: true,
       autoReplyEnabled: true,
       defaultLocale: 'it-IT',

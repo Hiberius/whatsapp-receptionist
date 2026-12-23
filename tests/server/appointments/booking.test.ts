@@ -81,7 +81,7 @@ describe('AppointmentBookingService', () => {
     });
     expect(calendar.createdEvents[0]).toMatchObject({
       appointmentId: 'appointment_1',
-      summary: 'Studio Ambrogio: Prima visita - Mario Rossi',
+      summary: 'Studio Aurora: Prima visita - Mario Rossi',
     });
     expect(repository.calendarSyncUpdates[0]).toMatchObject({
       appointmentId: 'appointment_1',
@@ -205,7 +205,7 @@ describe('AppointmentBookingService', () => {
     expect(calendar.updatedEvents[0]).toMatchObject({
       eventId: 'event_1',
       appointmentId: 'appointment_1',
-      summary: 'Studio Ambrogio: Prima visita - Mario Rossi',
+      summary: 'Studio Aurora: Prima visita - Mario Rossi',
     });
     expect(notifications.calls[0]).toMatchObject({
       kind: 'confirmation',
@@ -316,7 +316,7 @@ class FakeBookingRepository implements AppointmentBookingRepository {
     this.context = {
       tenantId: 'tenant_1',
       timezone: 'UTC',
-      studioName: 'Studio Ambrogio',
+      studioName: 'Studio Aurora',
       address: 'Via Roma 1',
       bookingMinLeadMinutes: 0,
       bookingSlotStepMinutes: 30,

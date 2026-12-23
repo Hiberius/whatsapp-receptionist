@@ -2,6 +2,13 @@ import { z } from 'zod';
 
 const optionalUrl = z.string().url().optional().or(z.literal(''));
 
+/** An empty line in an env file means "use the default". */
+const textOr = (fallback: string) =>
+  z
+    .string()
+    .optional()
+    .transform((value) => value?.trim() || fallback);
+
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   APP_ENV: z.enum(['development', 'staging', 'production']).default('development'),
@@ -10,7 +17,6 @@ const envSchema = z.object({
   NEXT_PUBLIC_SUPABASE_URL: optionalUrl.default(''),
   NEXT_PUBLIC_SUPABASE_ANON_KEY: z.string().optional().default(''),
   SUPABASE_SERVICE_ROLE_KEY: z.string().optional().default(''),
-  SUPABASE_DB_URL: z.string().optional().default(''),
   SUPABASE_MEDIA_BUCKET: z.string().default('whatsapp-media'),
   INTERNAL_JOB_SECRET: z.string().optional().default(''),
   INTERNAL_JOB_HEADER_NAME: z.string().default('x-job-secret'),
@@ -21,8 +27,10 @@ const envSchema = z.object({
    */
   CRON_SECRET: z.string().optional().default(''),
   ANTHROPIC_API_KEY: z.string().optional().default(''),
-  ANTHROPIC_MODEL_PRIMARY: z.string().optional().default(''),
-  ANTHROPIC_MODEL_FAST: z.string().optional().default(''),
+  /** Writes the replies. */
+  ANTHROPIC_MODEL_PRIMARY: textOr('claude-opus-5-6'),
+  /** Reads what a message is about, on every message: it has to be quick. */
+  ANTHROPIC_MODEL_FAST: textOr('claude-haiku-5-5'),
   AI_AUTOREPLY_ENABLED: z
     .enum(['true', 'false'])
     .default('false')
@@ -69,7 +77,6 @@ const envSchema = z.object({
   INTEGRATION_CREDENTIALS_ENCRYPTION_KEY: z.string().optional().default(''),
   STRIPE_SECRET_KEY: z.string().optional().default(''),
   STRIPE_WEBHOOK_SECRET: z.string().optional().default(''),
-  NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: z.string().optional().default(''),
   STRIPE_PRICE_STARTER: z.string().optional().default(''),
   STRIPE_PRICE_PROFESSIONAL: z.string().optional().default(''),
   STRIPE_BILLING_PORTAL_RETURN_URL: optionalUrl.default(''),
@@ -79,8 +86,9 @@ const envSchema = z.object({
   STRIPE_BILLING_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(60_000),
   UPSTASH_REDIS_REST_URL: optionalUrl.default(''),
   UPSTASH_REDIS_REST_TOKEN: z.string().optional().default(''),
-  FATTUREINCLOUD_API_TOKEN: z.string().optional().default(''),
-  FATTUREINCLOUD_COMPANY_ID: z.string().optional().default(''),
+  FATTURE_IN_CLOUD_API_TOKEN: z.string().optional().default(''),
+  FATTURE_IN_CLOUD_COMPANY_ID: z.string().optional().default(''),
+  FATTURE_IN_CLOUD_BASE_URL: textOr('https://api-v2.fattureincloud.it'),
 });
 
 export type AppEnv = z.infer<typeof envSchema>;

@@ -1106,15 +1106,18 @@ class StripeApiAdapter implements StripeApi {
   }
 }
 
+/** Stripe sends people back to the plan page, unless told otherwise. */
 export function loadStripeBillingConfigFromEnv(): StripeBillingConfig {
+  const planPage = `${env.NEXT_PUBLIC_APP_URL}/billing`;
+
   return {
     priceIdByPlan: {
       starter: env.STRIPE_PRICE_STARTER,
       professional: env.STRIPE_PRICE_PROFESSIONAL,
     },
-    checkoutSuccessUrl: env.STRIPE_CHECKOUT_SUCCESS_URL,
-    checkoutCancelUrl: env.STRIPE_CHECKOUT_CANCEL_URL,
-    portalReturnUrl: env.STRIPE_BILLING_PORTAL_RETURN_URL,
+    checkoutSuccessUrl: env.STRIPE_CHECKOUT_SUCCESS_URL || planPage,
+    checkoutCancelUrl: env.STRIPE_CHECKOUT_CANCEL_URL || planPage,
+    portalReturnUrl: env.STRIPE_BILLING_PORTAL_RETURN_URL || planPage,
   };
 }
 

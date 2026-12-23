@@ -35,11 +35,7 @@ const GROUPS: readonly {
     required: true,
     keys: ['WHATSAPP_WEBHOOK_HEADER_SECRET', 'WHATSAPP_WEBHOOK_VERIFY_TOKEN'],
   },
-  {
-    title: 'AI replies',
-    required: false,
-    keys: ['ANTHROPIC_API_KEY', 'ANTHROPIC_MODEL_PRIMARY', 'ANTHROPIC_MODEL_FAST'],
-  },
+  { title: 'AI replies', required: false, keys: ['ANTHROPIC_API_KEY'] },
   { title: 'Search in notes', required: false, keys: ['OPENAI_API_KEY'] },
   { title: 'Voice notes', required: false, keys: ['ELEVENLABS_API_KEY'] },
   { title: 'Emails', required: false, keys: ['RESEND_API_KEY', 'OPS_ALERT_EMAIL'] },

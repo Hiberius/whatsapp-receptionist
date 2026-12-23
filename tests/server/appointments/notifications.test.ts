@@ -43,7 +43,7 @@ describe('AppointmentNotificationService', () => {
       variables: {
         customerName: 'Mario Rossi',
         serviceName: 'Prima visita',
-        studioName: 'Studio Ambrogio',
+        studioName: 'Studio Aurora',
       },
       metadata: {
         appointmentId: 'appointment_1',
@@ -229,7 +229,7 @@ function appointmentContext(
     scheduledAt: new Date('2026-04-25T10:00:00.000Z'),
     serviceName: 'Prima visita',
     status: 'confirmed',
-    studioName: 'Studio Ambrogio',
+    studioName: 'Studio Aurora',
     timezone: 'Europe/Rome',
     locale: 'it-IT',
     ...overrides,

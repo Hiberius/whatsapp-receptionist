@@ -1,6 +1,5 @@
-// Test per ReplyOrchestrator: il flow happy path con classifier rule-based,
-// fallback su domain reply LLM, gestione errori (context provider e generator)
-// e disclosure AI opzionale. Tutto via DI con fake — nessuna chiamata di rete.
+// The orchestrator with fakes and no network: fixed rules, the reply written by
+// the model, what happens when something fails, and the AI disclosure.
 
 import { describe, expect, it, vi } from 'vitest';
 
@@ -9,8 +8,7 @@ import type { IntentClassification, IntentClassifier } from '@/server/ai/intent-
 import type { DomainReplyGenerator } from '@/server/ai/domain-reply';
 import type { AiContextProvider, AiRuntimeContext } from '@/server/ai/context';
 
-// Helper per istanziare un fake AiContextProvider con superficie minima
-// (la classe ha campi privati come repository/embeddingClient che non ci servono).
+// The class has private fields these tests do not need.
 function fakeContextProvider(load: AiContextProvider['load']): AiContextProvider {
   // eslint-disable-next-line no-restricted-syntax -- Test fixture, runtime validation not required
   return { load } as unknown as AiContextProvider;
@@ -18,7 +16,7 @@ function fakeContextProvider(load: AiContextProvider['load']): AiContextProvider
 
 const baseInput: ReplyOrchestratorInput = {
   text: 'Vorrei prenotare domani',
-  assistantName: 'Ambrogio',
+  assistantName: 'Ava',
   aiDisclosureEnabled: true,
   locale: 'it-IT',
 };
@@ -45,7 +43,7 @@ describe('ReplyOrchestrator.createReply (rule-based fallback)', () => {
     // Assert: classification e shouldReply attivi, disclosure presente
     expect(plan.shouldReply).toBe(true);
     expect(plan.classification.intent).toBe('booking_request');
-    expect(plan.replyText).toContain('sono Ambrogio');
+    expect(plan.replyText).toContain('sono Ava');
     expect(plan.replyText).toContain('prenotare');
     expect(plan.metadata).toMatchObject({
       aiEngine: { provider: 'rule_based' },
@@ -62,7 +60,7 @@ describe('ReplyOrchestrator.createReply (rule-based fallback)', () => {
     const plan = await orchestrator.createReply({ ...baseInput, aiDisclosureEnabled: false });
 
     // Assert: nessun prefix "Ciao, sono ..."
-    expect(plan.replyText).not.toContain('sono Ambrogio');
+    expect(plan.replyText).not.toContain('sono Ava');
     expect(plan.replyText).toBeTruthy();
     expect(plan.shouldReply).toBe(true);
   });
@@ -87,14 +85,14 @@ describe('ReplyOrchestrator.createReply (rule-based fallback)', () => {
     const orchestrator = new ReplyOrchestrator(classifier);
     const inputNoLocale: ReplyOrchestratorInput = {
       text: 'ciao',
-      assistantName: 'Ambrogio',
+      assistantName: 'Ava',
       aiDisclosureEnabled: false,
     };
 
     // Act
     await orchestrator.createReply(inputNoLocale);
 
-    // Assert: l'oggetto passato non deve contenere la chiave `locale`.
+    // `locale` must not be there at all.
     expect(classifier.classify).toHaveBeenCalledTimes(1);
     const call = (classifier.classify as ReturnType<typeof vi.fn>).mock.calls[0]?.[0];
     expect(call).toEqual({ text: 'ciao' });
@@ -117,8 +115,8 @@ describe('ReplyOrchestrator.createReply (domain reply generator)', () => {
     // Act
     const plan = await orchestrator.createReply(baseInput);
 
-    // Assert: testo prodotto dal generator, con disclosure
-    expect(plan.replyText).toContain('sono Ambrogio');
+    // The text of the generator, after the disclosure.
+    expect(plan.replyText).toContain('sono Ava');
     expect(plan.replyText).toContain('martedi');
     expect(plan.metadata).toEqual({ aiEngine: { provider: 'anthropic' } });
     expect(generator.generate).toHaveBeenCalledTimes(1);
@@ -137,7 +135,7 @@ describe('ReplyOrchestrator.createReply (domain reply generator)', () => {
     // Act
     const plan = await orchestrator.createReply(baseInput);
 
-    // Assert: cadiamo sul rule-based body con fallback metadata
+    // The fixed reply, marked as a fallback.
     expect(plan.shouldReply).toBe(true);
     expect(plan.replyText).toContain('annullare');
     expect(plan.metadata).toEqual({
@@ -213,7 +211,7 @@ describe('ReplyOrchestrator.createReply (context provider)', () => {
   });
 
   it('skips context loading when tenantId or conversationId is missing', async () => {
-    // Arrange: solo tenantId, senza conversationId, il provider NON deve essere chiamato
+    // Without a conversation there is no context to load.
     const provider = fakeContextProvider(vi.fn());
     const generator: DomainReplyGenerator = {
       generate: vi.fn(async () => ({ shouldReply: true, replyText: 'r' })),

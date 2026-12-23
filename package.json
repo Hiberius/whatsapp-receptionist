@@ -1,9 +1,9 @@
 {
   "name": "whatsapp-receptionist",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "private": false,
   "type": "module",
-  "description": "Open-source AI receptionist for WhatsApp. Books real appointments, transcribes voice messages, integrates with Google Calendar and Stripe. Multi-tenant SaaS starter kit. Crafted in Italy with GDPR built-in.",
+  "description": "Open-source AI receptionist for WhatsApp. Answers customers, reads voice notes, books appointments and calls a person when one is needed. Runs on Claude, Supabase and Next.js.",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Hiberius/whatsapp-receptionist.git"
@@ -13,37 +13,36 @@
     "url": "https://github.com/Hiberius/whatsapp-receptionist/issues"
   },
   "author": {
-    "name": "Christian Calabrò",
-    "url": "https://github.com/Hiberius"
+    "name": "Generation L",
+    "email": "christian@generationl.agency",
+    "url": "https://generationl.agency"
   },
   "license": "MIT",
   "keywords": [
     "whatsapp",
-    "ai",
+    "whatsapp-bot",
+    "whatsapp-business",
+    "ai-receptionist",
     "receptionist",
+    "appointment-booking",
+    "booking",
     "chatbot",
-    "saas-starter",
+    "claude",
+    "anthropic",
     "nextjs",
     "supabase",
-    "anthropic",
-    "claude",
-    "stripe",
-    "elevenlabs",
     "google-calendar",
-    "gdpr",
-    "italy",
+    "voice-notes",
     "multi-tenant",
-    "open-source",
     "self-hosted",
-    "appointments",
-    "booking"
+    "open-source"
   ],
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
     "typecheck": "rm -f tsconfig.tsbuildinfo && tsc --noEmit",
-    "lint": "eslint . --max-warnings=60",
+    "lint": "eslint . --max-warnings=0",
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
@@ -57,8 +56,11 @@
     "test:e2e:report": "playwright show-report",
     "db:lint": "node scripts/check-rls-migration.mjs",
     "security:secrets": "gitleaks detect --source . --verbose",
-    "verify": "npm run typecheck && npm run lint && npm run test && npm run db:lint",
-    "prepare": "husky"
+    "verify": "npm run typecheck && npm run lint && npm run test && npm run test:db && npm run db:lint",
+    "prepare": "husky",
+    "jobs": "node --env-file=.env.local scripts/scheduler.mjs",
+    "demo": "node --env-file=.env.local scripts/demo/run.mjs",
+    "media": "node --env-file=.env.local scripts/media/capture.mjs"
   },
   "lint-staged": {
     "*.{ts,tsx,js,jsx}": [
@@ -70,7 +72,6 @@
     ]
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^0.67.0",
     "@elevenlabs/elevenlabs-js": "^2.44.0",
     "@supabase/ssr": "^0.7.0",
     "@supabase/supabase-js": "^2.87.1",
@@ -102,6 +103,7 @@
     "lint-staged": "^16.4.0",
     "postcss": "^8.5.23",
     "prettier": "^3.8.3",
+    "sharp": "^0.35.6",
     "typescript": "^5.9.3",
     "vitest": "^4.1.12"
   },

@@ -26,7 +26,7 @@ describe('WhatsAppOutboxWorker', () => {
       outboxJob({
         payload: {
           type: 'text',
-          text: { body: 'Ciao, sono Ambrogio', previewUrl: false },
+          text: { body: 'Ciao, sono Ava', previewUrl: false },
           metadata: { source: 'ai_auto_reply' },
         },
       }),
@@ -48,7 +48,7 @@ describe('WhatsAppOutboxWorker', () => {
     });
     expect(sender.sent[0]).toEqual({
       to: '393331112233',
-      body: 'Ciao, sono Ambrogio',
+      body: 'Ciao, sono Ava',
       previewUrl: false,
     });
     expect(repository.sentJobs[0]).toMatchObject({

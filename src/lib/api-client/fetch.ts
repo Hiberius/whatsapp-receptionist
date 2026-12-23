@@ -1,4 +1,4 @@
-// The one fetcher used in the browser. It serialises the body, unwraps the
+// The one fetcher used in the browser. It serializes the body, unwraps the
 // `{ ok, data | error }` envelope, validates `data` with the given Zod schema
 // and turns every failure into a typed `ApiError`.
 //
@@ -11,22 +11,12 @@ import { ApiError, ApiErrorEnvelopeSchema, type ApiErrorCode } from './types';
 export type ApiFetchOptions<TSchema extends z.ZodTypeAny> = {
   /** Zod schema of `data` in a successful answer. */
   schema: TSchema;
-  /**
-   * Metodo HTTP. Default: 'GET'.
-   */
+  /** `GET` when left out. */
   method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
-  /**
-   * Body JSON-serializzabile. Aggiunge automaticamente
-   * `Content-Type: application/json`.
-   */
+  /** Sent as JSON, with the matching `Content-Type`. */
   body?: unknown;
-  /**
-   * Header aggiuntivi.
-   */
   headers?: Record<string, string>;
-  /**
-   * AbortSignal per cancellare la richiesta in flight.
-   */
+  /** Cancels the request while it is under way. */
   signal?: AbortSignal;
   /** Prefix for relative paths. Empty by default; tests pass a fake origin. */
   baseUrl?: string;

@@ -29,11 +29,8 @@ interface FluentBuilder {
 const fluentState: {
   fromCalls: string[];
   /**
-   * Ogni `.eq()` intercettato, con colonna e valore.
-   *
-   * Senza questa registrazione il fake accettava qualunque catena di query e
-   * rimuovere un filtro `tenant_id` dal codice di produzione lasciava i test
-   * verdi: l'isolamento fra tenant non era coperto da nulla.
+   * Every `.eq()`, with its column and value. Without this record the fake took
+   * any chain, and removing a `tenant_id` filter from the code left the tests green.
    */
   eqCalls: Array<{ table: string; column: unknown; value: unknown }>;
   singleResult: FromResult;
@@ -54,9 +51,8 @@ function makeBuilder(table: string): FluentBuilder {
     select: () => builder,
     insert: () => builder,
     update: () => {
-      // Dopo .update() la chain si chiude su .eq(...).eq(...) senza .single().
-      // Ritorniamo un thenable che risolve a { error } per il pattern
-      //   const { error } = await this.supabase.from(...).update(...).eq(...);
+      // After `.update()` the chain ends with `.eq(...).eq(...)` and is awaited, so
+      // this resolves to { error }.
       const tail = {
         eq: (column: unknown, value: unknown) => {
           fluentState.eqCalls.push({ table, column, value });
@@ -304,7 +300,7 @@ describe('SupabaseWhatsAppVoiceRepository scheduleJobRetry / markJobDeadLetter',
 
 describe('currentSttModel helper', () => {
   it('returns a non-empty string from env', () => {
-    // Assert: il default e' definito in env, non e' una stringa vuota
+    // The default comes from the environment and is not empty.
     expect(typeof currentSttModel()).toBe('string');
     expect(currentSttModel().length).toBeGreaterThan(0);
   });

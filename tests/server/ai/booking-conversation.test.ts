@@ -139,7 +139,7 @@ describe('booking over WhatsApp, in English', () => {
   });
 });
 
-describe('moving and cancelling over WhatsApp, in English', () => {
+describe('moving and canceling over WhatsApp, in English', () => {
   it('moves the appointment the customer describes to the day they ask for', async () => {
     const chat = new BookingConversation();
     chat.hasAppointment('2026-04-28T15:00');
@@ -173,7 +173,7 @@ describe('moving and cancelling over WhatsApp, in English', () => {
     expect(chat.diary()).toEqual(['Cleaning @ 2026-04-28T15:00']);
   });
 
-  it('asks before cancelling something the customer did not describe', async () => {
+  it('asks before canceling something the customer did not describe', async () => {
     const chat = new BookingConversation();
     chat.hasAppointment('2026-04-28T15:00');
 

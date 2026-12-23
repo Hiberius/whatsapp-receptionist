@@ -38,14 +38,14 @@ describe('ReplyOrchestrator', () => {
 
     const reply = await orchestrator.createReply({
       text: 'Vorrei fissare un appuntamento',
-      assistantName: 'Ambrogio',
+      assistantName: 'Ava',
       aiDisclosureEnabled: true,
       locale: 'it-IT',
     });
 
     expect(reply.shouldReply).toBe(true);
     expect(reply.classification.intent).toBe('booking_request');
-    expect(reply.replyText).toContain('sono Ambrogio');
+    expect(reply.replyText).toContain('sono Ava');
   });
 
   it('uses a configured domain reply generator before falling back', async () => {
@@ -56,7 +56,7 @@ describe('ReplyOrchestrator', () => {
 
     const reply = await orchestrator.createReply({
       text: 'Ciao, vorrei qualche informazione',
-      assistantName: 'Ambrogio',
+      assistantName: 'Ava',
       aiDisclosureEnabled: true,
       locale: 'it-IT',
     });
@@ -64,7 +64,7 @@ describe('ReplyOrchestrator', () => {
     expect(generator.calls[0]).toMatchObject({
       text: 'Ciao, vorrei qualche informazione',
     });
-    expect(reply.replyText).toContain('sono Ambrogio');
+    expect(reply.replyText).toContain('sono Ava');
     expect(reply.replyText).toContain('posso aiutarti');
     expect(reply.metadata).toMatchObject({
       aiEngine: {

@@ -9,7 +9,7 @@ import { createGdprExportService } from '@/server/gdpr/data-export';
 
 export const runtime = 'nodejs';
 
-// Digits, with or without a leading '+'. The service normalises them.
+// Digits, with or without a leading '+'. The service normalizes them.
 const PhoneParamSchema = z
   .string()
   .min(8)

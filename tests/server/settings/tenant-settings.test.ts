@@ -5,7 +5,6 @@ import {
   TenantSettingsService,
   type BusinessHourSettings,
   type TenantConfigSettings,
-  type TenantProfile,
   type TenantServiceSettings,
   type TenantSettingsRepository,
   type TenantSettingsSnapshot,
@@ -23,10 +22,10 @@ describe('TenantSettingsService', () => {
     ).resolves.toMatchObject({
       tenant: {
         id: '00000000-0000-4000-8000-000000000001',
-        name: 'Studio Ambrogio',
+        name: 'Studio Aurora',
       },
       config: {
-        assistantName: 'Ambrogio',
+        assistantName: 'Ava',
         autoReplyEnabled: false,
       },
       services: [
@@ -49,7 +48,7 @@ describe('TenantSettingsService', () => {
         timezone: 'Europe/Rome',
         businessType: ' Dentista ',
         studioName: ' Studio Beta Milano ',
-        assistantName: ' Ambrogio ',
+        assistantName: ' Ava ',
         email: 'INFO@EXAMPLE.IT',
         autoReplyEnabled: true,
         voiceRepliesEnabled: true,
@@ -377,8 +376,8 @@ function defaultSnapshot(): TenantSettingsSnapshot {
   return {
     tenant: {
       id: '00000000-0000-4000-8000-000000000001',
-      name: 'Studio Ambrogio',
-      slug: 'studio-ambrogio',
+      name: 'Studio Aurora',
+      slug: 'studio-aurora',
       plan: 'trial',
       status: 'active',
       timezone: 'Europe/Rome',
@@ -405,8 +404,8 @@ function defaultSnapshot(): TenantSettingsSnapshot {
 function configRecord(overrides: Partial<TenantConfigSettings> = {}): TenantConfigSettings {
   return {
     id: '00000000-0000-4000-8000-000000000020',
-    studioName: 'Studio Ambrogio',
-    assistantName: 'Ambrogio',
+    studioName: 'Studio Aurora',
+    assistantName: 'Ava',
     city: 'Milano',
     address: 'Via Roma 1',
     phone: '+3902123456',

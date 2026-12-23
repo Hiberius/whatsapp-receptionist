@@ -27,7 +27,7 @@ describe('AiContextProvider', () => {
     });
     expect(context.conversationMessages.map((message) => message.text)).toEqual([
       'Buongiorno',
-      'Ciao, sono Ambrogio',
+      'Ciao, sono Ava',
     ]);
     expect(context.knowledgeBase.map((entry) => entry.id)).toEqual(['kb_igiene']);
     expect(context.metadata).toMatchObject({
@@ -96,7 +96,7 @@ class FakeAiContextRepository implements AiContextRepository {
         id: 'message_2',
         role: 'assistant',
         direction: 'outbound',
-        text: 'Ciao, sono Ambrogio',
+        text: 'Ciao, sono Ava',
         messageType: 'text',
         createdAt: '2026-04-25T09:01:00.000Z',
       },
@@ -129,7 +129,7 @@ class FakeAiContextRepository implements AiContextRepository {
       {
         id: 'kb_igiene',
         title: 'Igiene dentale',
-        content: 'Il costo della seduta di igiene dentale viene comunicato dallo studio.',
+        content: 'The price of a cleaning is given by the practice.',
         category: 'pricing',
         updatedAt: '2026-04-25T09:00:00.000Z',
       },

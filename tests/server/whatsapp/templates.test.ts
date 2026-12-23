@@ -38,7 +38,7 @@ describe('WhatsAppTemplateMessageService', () => {
       variables: {
         customerName: 'Mario Rossi',
         scheduledAt: 'domani alle 10:00',
-        studioName: 'Studio Ambrogio',
+        studioName: 'Studio Aurora',
       },
       metadata: {
         appointmentId: 'appointment_123',
@@ -55,7 +55,7 @@ describe('WhatsAppTemplateMessageService', () => {
     });
     expect(repository.outboundMessages[0]).toMatchObject({
       externalId: 'template:appointment_reminder_24h:appointment_123:reminder_24h',
-      content: 'Promemoria per Mario Rossi: appuntamento domani alle 10:00 presso Studio Ambrogio.',
+      content: 'Promemoria per Mario Rossi: appuntamento domani alle 10:00 presso Studio Aurora.',
       metadata: {
         source: 'whatsapp_template',
         templateKey: 'appointment_reminder_24h',
@@ -74,7 +74,7 @@ describe('WhatsAppTemplateMessageService', () => {
             parameters: [
               { type: 'text', text: 'Mario Rossi' },
               { type: 'text', text: 'domani alle 10:00' },
-              { type: 'text', text: 'Studio Ambrogio' },
+              { type: 'text', text: 'Studio Aurora' },
             ],
           },
         ],
@@ -133,7 +133,7 @@ describe('WhatsAppTemplateMessageService', () => {
         variables: {
           customerName: 'Mario Rossi',
           scheduledAt: 'domani alle 10:00',
-          studioName: 'Studio Ambrogio',
+          studioName: 'Studio Aurora',
         },
       }),
     ).rejects.toMatchObject({
@@ -157,7 +157,7 @@ describe('WhatsAppTemplateMessageService', () => {
         variables: {
           customerName: 'Mario Rossi',
           scheduledAt: 'domani alle 10:00',
-          studioName: 'Studio Ambrogio',
+          studioName: 'Studio Aurora',
         },
       }),
     ).rejects.toBeInstanceOf(AppError);
@@ -188,7 +188,7 @@ describe('WhatsAppTemplateMessageService', () => {
       variables: {
         customerName: 'Mario Rossi',
         scheduledAt: 'oggi alle 10:00',
-        studioName: 'Studio Ambrogio',
+        studioName: 'Studio Aurora',
       },
     });
 

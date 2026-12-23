@@ -1,6 +1,5 @@
-// Test mirati per WhatsAppWebhookService non coperti in webhook-service.test.ts:
-// usageLimits hook (registerInboundConversation), status delivery events,
-// payload vuoto. Usa fake repository minimal che soddisfa l'interfaccia.
+// What webhook-service.test.ts leaves out: counting conversations, delivery
+// statuses and empty payloads.
 
 import { describe, expect, it, vi } from 'vitest';
 
@@ -97,10 +96,9 @@ describe('WhatsAppWebhookService.processPayload (usageLimits hook)', () => {
     const usageLimits = {
       registerInboundConversation: vi.fn(async () => ({ counted: true })),
     } satisfies Pick<UsageLimitsService, 'registerInboundConversation'>;
-    // Il service utilizza solo registerInboundConversation: castiamo con
-    // helper tipato per evitare `any`.
+    // The service calls one method of this dependency.
     const service = new WhatsAppWebhookService(repo, {
-      // eslint-disable-next-line no-restricted-syntax -- fake con sola superficie usata dal service
+      // eslint-disable-next-line no-restricted-syntax -- only the method in use is faked
       usageLimits: usageLimits as unknown as UsageLimitsService,
     });
 
@@ -261,7 +259,7 @@ class MinimalRepo implements WhatsAppWebhookRepository {
 
   async getTenantMessagingConfig(_tenantId: string): Promise<TenantMessagingConfig> {
     return {
-      assistantName: 'Ambrogio',
+      assistantName: 'Ava',
       aiDisclosureEnabled: false,
       autoReplyEnabled: false,
       defaultLocale: 'it-IT',

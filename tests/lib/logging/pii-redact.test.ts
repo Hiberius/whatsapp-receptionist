@@ -4,11 +4,8 @@ import pino from 'pino';
 import { describe, expect, it } from 'vitest';
 
 /**
- * Test isolato del comportamento redact: ricreiamo un'istanza Pino con
- * la stessa configurazione di redact del logger applicativo per evitare
- * di dipendere dal `level: 'silent'` che il logger esportato usa in test.
- *
- * I percorsi qui replicati DEVONO restare allineati a `src/lib/logging/logger.ts`.
+ * A Pino instance with the same redaction as the app logger, which is silent
+ * during tests. Keep the paths below in step with `src/lib/logging/logger.ts`.
  */
 const REDACT_PATHS: string[] = [
   // Credenziali e header

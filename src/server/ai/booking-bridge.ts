@@ -610,7 +610,7 @@ export class BookingBridgeService {
     });
   }
 
-  // ---------- Cancelling an appointment ----------
+  // ---------- Canceling an appointment ----------
 
   private async startCancellation(turn: Turn): Promise<FlowReply> {
     const { matches, isExact } = await this.findAppointments(turn, turn.request);

@@ -1,9 +1,4 @@
-/**
- * Smoke test - verifica che ogni API route esporti almeno un handler HTTP valido.
- *
- * Questo test è una rete di sicurezza per evitare regressioni dovute a refactor
- * di import o spostamento file, senza necessità di un server in esecuzione.
- */
+/** Every API route exports at least one HTTP method. */
 
 import { readdir } from 'node:fs/promises';
 import { join, relative } from 'node:path';

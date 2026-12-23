@@ -57,8 +57,7 @@ describe('WhatsAppVoicePipelineWorker', () => {
     expect(mediaDownloader.downloads[0]).toEqual({
       mediaId: 'media_audio_1',
       expectedMimeType: 'audio/ogg',
-      // Il tenant deve arrivare al downloader: senza, il media viene scaricato
-      // con la chiave WhatsApp globale invece che con quella del tenant.
+      // Without the business, the audio would be fetched with the global key.
       tenantId: 'tenant_1',
     });
     expect(storage.uploads[0]).toMatchObject({
@@ -74,7 +73,7 @@ describe('WhatsAppVoicePipelineWorker', () => {
       transcriptText: 'Vorrei prenotare domani mattina',
       transcriptLanguage: 'it',
       audioDurationSecs: 4.2,
-      mediaUri: 'supabase://ambrogio-media/tenant_1/voice/message_1/media_audio_1.ogg',
+      mediaUri: 'supabase://whatsapp-media/tenant_1/voice/message_1/media_audio_1.ogg',
     });
     expect(repository.completedVoiceEvents[0]).toMatchObject({
       voiceEventId: 'voice_event_1',
@@ -355,9 +354,9 @@ class FakeTenantMediaStorage implements TenantMediaStorage {
     this.uploads.push(input);
 
     return {
-      bucket: 'ambrogio-media',
+      bucket: 'whatsapp-media',
       path: `${input.tenantId}/voice/${input.messageId}/${input.mediaId}.ogg`,
-      uri: `supabase://ambrogio-media/${input.tenantId}/voice/${input.messageId}/${input.mediaId}.ogg`,
+      uri: `supabase://whatsapp-media/${input.tenantId}/voice/${input.messageId}/${input.mediaId}.ogg`,
     };
   }
 }

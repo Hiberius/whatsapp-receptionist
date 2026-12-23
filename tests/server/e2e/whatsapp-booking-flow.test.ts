@@ -1,6 +1,4 @@
-/* eslint-disable no-restricted-syntax -- E2E test fixtures: i fake
-AppointmentBookingService vengono castati per soddisfare la firma del tipo,
-senza necessità di validazione runtime in test. */
+/* eslint-disable no-restricted-syntax -- the fake booking service is cast to its type */
 
 import { describe, expect, it } from 'vitest';
 
@@ -217,7 +215,7 @@ describe('WhatsApp backend booking E2E flow', () => {
     expect(repository.messageTranscripts[0]).toMatchObject({
       transcriptText: 'Vorrei prenotare una prima visita domani mattina',
       transcriptLanguage: 'it',
-      mediaUri: 'supabase://ambrogio-media/tenant_1/voice/message_1/media_audio_1.ogg',
+      mediaUri: 'supabase://whatsapp-media/tenant_1/voice/message_1/media_audio_1.ogg',
     });
     expect(repository.completedVoiceEvents[0]).toMatchObject({
       voiceEventId: 'voice_event_1',
@@ -308,7 +306,7 @@ class InMemoryWhatsAppBookingRepository
     [
       tenantId,
       {
-        assistantName: 'Ambrogio',
+        assistantName: 'Ava',
         aiDisclosureEnabled: true,
         autoReplyEnabled: true,
         defaultLocale: 'it-IT',
@@ -435,7 +433,7 @@ class InMemoryWhatsAppBookingRepository
   async getTenantMessagingConfig(inputTenantId: string): Promise<TenantMessagingConfig> {
     return (
       this.tenantConfigs.get(inputTenantId) ?? {
-        assistantName: 'Ambrogio',
+        assistantName: 'Ava',
         aiDisclosureEnabled: true,
         autoReplyEnabled: false,
         defaultLocale: 'it-IT',
@@ -889,9 +887,9 @@ class InMemoryTenantMediaStorage implements TenantMediaStorage {
     this.uploads.push(input);
 
     return {
-      bucket: 'ambrogio-media',
+      bucket: 'whatsapp-media',
       path: `${input.tenantId}/voice/${input.messageId}/${input.mediaId}.ogg`,
-      uri: `supabase://ambrogio-media/${input.tenantId}/voice/${input.messageId}/${input.mediaId}.ogg`,
+      uri: `supabase://whatsapp-media/${input.tenantId}/voice/${input.messageId}/${input.mediaId}.ogg`,
     };
   }
 }

@@ -39,7 +39,7 @@ import type {
   InsertOutboundMessageResult,
 } from '@/server/whatsapp/repository';
 
-// ---------- Contratto ----------
+// ---------- Contract ----------
 
 export type EscalationReason =
   | 'sensitive_handoff'
@@ -140,7 +140,7 @@ export type EscalationServiceDependencies = {
   now: () => Date;
 };
 
-// ---------- Testi ----------
+// ---------- Texts ----------
 
 const REASON_LABELS: Record<EscalationReason, { full: string; short: string }> = {
   sensitive_handoff: {
@@ -398,7 +398,7 @@ export function createEscalationService(
   });
 }
 
-// ---------- Rendering email ----------
+// ---------- Email ----------
 
 type EscalationEmailInput = {
   to: string;
@@ -569,7 +569,7 @@ export class SupabaseEscalationRepository implements EscalationRepository {
   }
 }
 
-// ---------- Utilita' ----------
+// ---------- Helpers ----------
 
 function parseInput(input: EscalateConversationInput): EscalateConversationInput {
   const parsed = escalateConversationInputSchema.safeParse(input);

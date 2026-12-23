@@ -3,11 +3,11 @@ import { describe, expect, it } from 'vitest';
 import { parseEnv } from '@/lib/env';
 
 describe('parseEnv', () => {
-  it('leaves the models to the code unless they are set', () => {
-    const parsed = parseEnv({ NODE_ENV: 'test' });
+  it('uses Opus 5.6 and Haiku 5.5, also when the line is there but empty', () => {
+    const parsed = parseEnv({ NODE_ENV: 'test', ANTHROPIC_MODEL_FAST: '' });
 
-    expect(parsed.ANTHROPIC_MODEL_PRIMARY).toBe('');
-    expect(parsed.ANTHROPIC_MODEL_FAST).toBe('');
+    expect(parsed.ANTHROPIC_MODEL_PRIMARY).toBe('claude-opus-5-6');
+    expect(parsed.ANTHROPIC_MODEL_FAST).toBe('claude-haiku-5-5');
   });
 
   it('keeps automatic replies off until they are switched on', () => {

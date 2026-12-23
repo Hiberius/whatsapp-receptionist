@@ -44,7 +44,7 @@ const ANSWERS = [
   {
     question: 'Is it really open source?',
     answer:
-      'Yes, under the MIT licence. You can run it for your own business, change it, or run it for your clients.',
+      'Yes, under the MIT license. You can run it for your own business, change it, or run it for your clients.',
   },
   {
     question: 'Can customers book without leaving WhatsApp?',

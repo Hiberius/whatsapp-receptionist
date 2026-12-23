@@ -79,7 +79,7 @@ export function toEventPayload(event: Stripe.Event): Record<string, unknown> {
     return result.data as Record<string, unknown>;
   }
 
-  // An envelope we do not recognise: keep the minimum, still as a record.
+  // An envelope we do not recognize: keep the minimum, still as a record.
   return {
     id: event.id,
     object: 'event',

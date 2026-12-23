@@ -31,7 +31,6 @@ tsconfig.tsbuildinfo
 
 # Test artifacts
 coverage
-tests/__snapshots__
 playwright-report
 
 # Logs
@@ -48,21 +47,17 @@ Thumbs.db
 .idea
 *.swp
 
-# Documentation and strategy files (not needed at runtime)
-00_README_START_HERE.md
-01_STRATEGIA
-02_NOMI_E_BRAND
-03_CODEX_BACKEND_PROMPTS
-04_CODEX_FRONTEND_PROMPTS
-05_LEGAL_GDPR
-06_GTM_E_VENDITA
-07_INFRASTRUCTURE
-08_LAUNCH_CHECKLIST.md
-CONTRIBUTING.md
-LICENSE
-pricing.md
+# Not needed at runtime
+.claude
+.github
+.husky
 docs
+e2e
+tests
+test-results
 AGENTS.md
+CLAUDE.md
+CONTRIBUTING.md
 
 # Supabase local dev files (not needed in the app image)
 supabase/.branches

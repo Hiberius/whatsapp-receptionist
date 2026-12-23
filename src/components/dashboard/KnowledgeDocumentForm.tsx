@@ -60,7 +60,7 @@ export function KnowledgeDocumentForm({ assistantName, note, onDone }: Knowledge
             type="text"
             required
             maxLength={160}
-            placeholder="Cancelling an appointment"
+            placeholder="Canceling an appointment"
             className="input"
             defaultValue={note?.title}
           />
@@ -76,7 +76,7 @@ export function KnowledgeDocumentForm({ assistantName, note, onDone }: Knowledge
             required
             maxLength={30000}
             rows={7}
-            placeholder="Cancelling is free up to 24 hours before. Later than that we charge $30, unless you are ill."
+            placeholder="Canceling is free up to 24 hours before. Later than that we charge $30, unless you are sick."
             className="textarea"
             aria-describedby={`${id}-help`}
             defaultValue={note?.content}

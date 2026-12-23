@@ -5,7 +5,7 @@ import type { AuthenticatedUser } from '@/lib/auth/session';
 import { resetRateLimitCachesForTests } from '@/lib/rate-limit/apply';
 import { RATE_LIMIT_POLICIES } from '@/lib/rate-limit/policies';
 
-// Mock dell'auth: l'utente e' sempre lo stesso, cosi' la chiave e' stabile.
+// Always the same user, so the key does not change.
 vi.mock('@/lib/auth/session', () => {
   const user: AuthenticatedUser = {
     userId: '00000000-0000-4000-8000-0000000000aa',
@@ -20,7 +20,7 @@ vi.mock('@/lib/auth/session', () => {
   };
 });
 
-// Mock del servizio di onboarding: rispondiamo sempre OK senza toccare DB.
+// Onboarding always succeeds and never touches the database.
 vi.mock('@/server/onboarding/tenant-onboarding', () => {
   return {
     createTenantOnboardingService: vi.fn(() => ({
@@ -58,7 +58,7 @@ describe('POST /api/onboarding/tenant rate limit', () => {
       expect(response.status, `attempt ${attempt} should succeed`).toBe(200);
     }
 
-    // L'11a chiamata deve essere bloccata con 429.
+    // The eleventh call is refused.
     const blocked = await POST(buildRequest());
     expect(blocked.status).toBe(429);
 
@@ -72,7 +72,7 @@ describe('POST /api/onboarding/tenant rate limit', () => {
 });
 
 function buildRequest(): NextRequest {
-  const request = new Request('https://app.ambrogio.test/api/onboarding/tenant', {
+  const request = new Request('https://app.example.test/api/onboarding/tenant', {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
@@ -83,7 +83,6 @@ function buildRequest(): NextRequest {
     }),
   });
 
-  // Il route handler usa solo la superficie comune di Request; in test e' sufficiente
-  // un cast verso NextRequest senza istanziare l'edge runtime di Next.
+  // The handler only uses what Request and NextRequest have in common.
   return request as NextRequest;
 }

@@ -132,10 +132,10 @@ describe('HealthWatchdogService', () => {
   });
 
   it('counts back from now by the configured minutes', async () => {
-    let received: Date | null = null;
+    const received: Date[] = [];
     const repository: WatchdogRepository = {
       async readQueueStats(input) {
-        received = input.staleBefore;
+        received.push(input.staleBefore);
         return { pendingJobs: 0, staleJobs: 0, deadLetterJobs: 0, oldestPendingAt: null };
       },
     };
@@ -145,7 +145,6 @@ describe('HealthWatchdogService', () => {
       staleAfterMinutes: 30,
     }).check();
 
-    expect(received).not.toBeNull();
-    expect((received as unknown as Date).toISOString()).toBe('2026-07-27T11:30:00.000Z');
+    expect(received).toEqual([new Date('2026-07-27T11:30:00.000Z')]);
   });
 });

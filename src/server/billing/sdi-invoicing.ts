@@ -1,13 +1,15 @@
 /**
  * Italian electronic invoices (SDI) through the Fatture in Cloud API.
- * Optional: it only runs when FATTUREINCLOUD_API_TOKEN and
- * FATTUREINCLOUD_COMPANY_ID are set.
+ *
+ * A client you can call. Nothing in the app calls it yet: the Stripe webhook does
+ * not issue invoices.
  *
  * API reference: https://developers.fattureincloud.it/api-reference
  */
 
 import { z } from 'zod';
 
+import { env } from '@/lib/env';
 import { AppError } from '@/lib/errors/app-error';
 import { logger } from '@/lib/logging/logger';
 
@@ -16,7 +18,7 @@ import { logger } from '@/lib/logging/logger';
 export const SdiCustomerSchema = z
   .object({
     name: z.string().min(1).max(200),
-    vatNumber: z.string().regex(/^[0-9]{11}$/, 'P.IVA italiana = 11 cifre'),
+    vatNumber: z.string().regex(/^[0-9]{11}$/, 'An Italian VAT number has 11 digits'),
     fiscalCode: z.string().optional(),
     sdiCode: z.string().optional(),
     pec: z.string().email().optional(),
@@ -246,12 +248,9 @@ class FattureInCloudService implements SdiInvoicingService {
 export function createSdiInvoicingService(
   overrides?: Partial<SdiServiceConfig>,
 ): SdiInvoicingService {
-  const apiToken = overrides?.apiToken ?? process.env.FATTURE_IN_CLOUD_API_TOKEN;
-  const companyId = overrides?.companyId ?? process.env.FATTURE_IN_CLOUD_COMPANY_ID;
-  const baseUrl =
-    overrides?.baseUrl ??
-    process.env.FATTURE_IN_CLOUD_BASE_URL ??
-    'https://api-v2.fattureincloud.it';
+  const apiToken = overrides?.apiToken ?? env.FATTURE_IN_CLOUD_API_TOKEN;
+  const companyId = overrides?.companyId ?? env.FATTURE_IN_CLOUD_COMPANY_ID;
+  const baseUrl = overrides?.baseUrl ?? env.FATTURE_IN_CLOUD_BASE_URL;
 
   if (!apiToken || !companyId) {
     throw new AppError('internal', 'FATTURE_IN_CLOUD_API_TOKEN or COMPANY_ID not configured', {

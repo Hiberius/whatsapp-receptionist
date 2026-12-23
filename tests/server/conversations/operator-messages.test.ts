@@ -1,7 +1,5 @@
-// Fatto da Claude Code il 27 aprile 2026.
-//
-// Test per l'invio manuale operatore: ruolo, opt-out, finestra 24h, channel
-// non WhatsApp, lunghezza testo, audit log.
+// A person replies from the dashboard: role, opt-out, the 24 hour window,
+// channels other than WhatsApp, length, audit log.
 
 import { describe, expect, it } from 'vitest';
 

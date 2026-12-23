@@ -15,8 +15,7 @@ const BASE_URL = EXTERNAL_BASE_URL ?? `http://127.0.0.1:${PORT}`;
 const isCI = process.env['CI'] !== undefined && process.env['CI'] !== '';
 
 /**
- * The placeholders of the `build` job in `.github/workflows/ci.yml`, without
- * Upstash: with it every form would wait for a host that does not exist. Without
+ * No Upstash here: every form would wait for a host that does not exist. Without
  * it, rate limiting counts in memory with the same policy.
  */
 const PLACEHOLDER_ENV: Record<string, string> = {
@@ -29,9 +28,6 @@ const PLACEHOLDER_ENV: Record<string, string> = {
   ANTHROPIC_API_KEY: 'placeholder',
   STRIPE_SECRET_KEY: 'placeholder',
   STRIPE_WEBHOOK_SECRET: 'placeholder',
-  WHATSAPP_VERIFY_TOKEN: 'placeholder',
-  WHATSAPP_APP_SECRET: 'placeholder',
-  WHATSAPP_ACCESS_TOKEN: 'placeholder',
   WHATSAPP_WEBHOOK_HEADER_SECRET: 'placeholder',
   ELEVENLABS_API_KEY: 'placeholder',
   INTERNAL_JOB_SECRET: 'placeholder',

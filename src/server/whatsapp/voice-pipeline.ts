@@ -174,7 +174,7 @@ export class WhatsAppVoicePipelineWorker {
             now,
           });
         } catch {
-          // tracking-only, non interrompere la pipeline.
+          // The comment above says why this is ignored.
         }
       }
 
