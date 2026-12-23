@@ -6,7 +6,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { ReplyOrchestrator, type ReplyOrchestratorInput } from '@/server/ai/reply-orchestrator';
 import type { IntentClassification, IntentClassifier } from '@/server/ai/intent-router';
 import type { DomainReplyGenerator } from '@/server/ai/domain-reply';
-import type { AiContextProvider, AiRuntimeContext } from '@/server/ai/context';
+import {
+  emptyAiRuntimeContext,
+  type AiContextProvider,
+  type AiRuntimeContext,
+} from '@/server/ai/context';
 
 // The class has private fields these tests do not need.
 function fakeContextProvider(load: AiContextProvider['load']): AiContextProvider {
@@ -248,5 +252,62 @@ describe('ReplyOrchestrator.createReply (context provider)', () => {
     expect(plan.replyText).toContain('orari');
     const metadata = plan.metadata as { aiContext: { fallbackReason: string } };
     expect(metadata.aiContext.fallbackReason).toBe('context_load_failed');
+  });
+});
+
+describe('ReplyOrchestrator.createReply (prices)', () => {
+  const context: AiRuntimeContext = {
+    ...emptyAiRuntimeContext({ fallbackReason: 'test' }),
+    business: {
+      name: 'Harbor Dental',
+      address: null,
+      timezone: 'America/New_York',
+      now: 'Monday, April 27, 2026 at 9:00 AM',
+      services: [{ name: 'Cleaning', durationMinutes: 45, price: '$80.00' }],
+      openingHours: [],
+    },
+  };
+  const usage = { provider: 'anthropic', feature: 'domain_reply', totalTokens: 900, costCents: 1 };
+
+  async function answerWith(replyText: string) {
+    const generator: DomainReplyGenerator = {
+      generate: async () => ({
+        shouldReply: true,
+        replyText,
+        handoffReason: 'Wants a quote for a crown',
+        metadata: { aiEngine: usage },
+      }),
+    };
+    const orchestrator = new ReplyOrchestrator(
+      fakeClassifier('other'),
+      generator,
+      fakeContextProvider(async () => context),
+    );
+
+    return orchestrator.createReply({
+      text: 'And how much for a crown?',
+      assistantName: 'Ava',
+      aiDisclosureEnabled: false,
+      tenantId: 'tenant_1',
+      conversationId: 'conversation_1',
+    });
+  }
+
+  it('sends an answer whose prices are in the settings', async () => {
+    const plan = await answerWith('A cleaning is $80. For a crown I will ask the dentist.');
+
+    expect(plan.replyText).toBe('A cleaning is $80. For a crown I will ask the dentist.');
+  });
+
+  it('throws away an answer with a price nobody set, and sends the real ones', async () => {
+    const plan = await answerWith('A crown is usually around $900.');
+
+    expect(plan.replyText).not.toContain('900');
+    expect(plan.replyText).toContain('$80.00');
+    // The call was made and paid for, and it asked for a person.
+    expect(plan).toMatchObject({
+      handoffReason: 'Wants a quote for a crown',
+      metadata: { aiEngine: usage, discardedReply: 'price_not_in_settings' },
+    });
   });
 });

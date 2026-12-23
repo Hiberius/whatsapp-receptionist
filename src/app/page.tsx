@@ -20,7 +20,7 @@ const JOBS = [
   },
   {
     title: 'Quotes your prices, not its own',
-    text: 'Prices and opening hours come from your settings, word for word. If the answer is not there, it says so.',
+    text: 'They come from your settings and your notes. An answer with any other amount in it is thrown away before the customer sees it.',
   },
   {
     title: 'Listens to voice notes',

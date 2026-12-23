@@ -20,6 +20,7 @@ import {
 } from '@/server/ai/intent-router';
 import { FallbackIntentClassifier, LlmIntentClassifier } from '@/server/ai/llm-intent-classifier';
 import { answerFromBusinessFacts } from '@/server/ai/business-answers';
+import { mentionsUnknownPrice } from '@/server/ai/price-check';
 import { fallbackReplyFor, withDisclosure } from '@/server/messages';
 
 export type ReplyOrchestratorInput = {
@@ -119,13 +120,15 @@ export class ReplyOrchestrator {
     }
 
     try {
-      return await this.domainReplyGenerator.generate({
+      const reply = await this.domainReplyGenerator.generate({
         text: input.text,
         assistantName: input.assistantName,
         ...(input.locale !== undefined ? { locale: input.locale } : {}),
         classification,
         ...(context !== null ? { context } : {}),
       });
+
+      return withKnownPrices(reply, input, classification, context);
     } catch (error) {
       logger.error(
         { err: error, tenantId: input.tenantId, conversationId: input.conversationId },
@@ -172,6 +175,46 @@ export function createReplyOrchestrator(): ReplyOrchestrator {
       ? createAiContextProvider()
       : null,
   );
+}
+
+/**
+ * A price that the business never set must not reach a customer: the answer is
+ * thrown away, and the prices from the settings go out instead.
+ */
+function withKnownPrices(
+  reply: DomainReplyResult,
+  input: ReplyOrchestratorInput,
+  classification: IntentClassification,
+  context: AiRuntimeContext | null,
+): DomainReplyResult {
+  const known = [
+    ...(context?.business?.services ?? []).map(({ price }) => price ?? ''),
+    ...(context?.knowledgeBase ?? []).map(({ content }) => content),
+    context?.activePrompt?.promptText ?? '',
+  ];
+
+  if (!reply.replyText || !mentionsUnknownPrice(reply.replyText, known)) {
+    return reply;
+  }
+
+  logger.warn(
+    { tenantId: input.tenantId, conversationId: input.conversationId },
+    'AI reply discarded: it mentions a price that is not in the settings or notes',
+  );
+  const language = detectLanguage(input.text) ?? languageFromLocale(input.locale);
+  const { replyText } = ruleBasedReply(
+    input,
+    { ...classification, intent: 'pricing_question' },
+    language,
+    context,
+  );
+
+  // The rest stays: the call has been paid for, and it may have asked for a person.
+  return {
+    ...reply,
+    replyText,
+    metadata: { ...reply.metadata, discardedReply: 'price_not_in_settings' },
+  };
 }
 
 function ruleBasedReply(
