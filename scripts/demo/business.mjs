@@ -1,37 +1,12 @@
-#!/usr/bin/env node
 /**
- * Fills a development database with one demo business: Northlight Dental.
- * The business, its owner and its customers are made up.
- *
- *   node --env-file=.env.local scripts/seed-dev.mjs
- *
- * Needs NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY. You can run it
- * again: it deletes the demo business first and leaves everything else alone.
- * It ends by printing a link that signs you in as the owner.
+ * The demo business: Northlight Dental. The business, its owner and its customers
+ * are made up. Creating it again replaces it and leaves everything else alone.
  */
-import { createClient } from '@supabase/supabase-js';
-
-const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-
-if (process.env.NODE_ENV === 'production') {
-  console.error('This is demo data: refusing to run with NODE_ENV=production.');
-  process.exit(1);
-}
-
-if (!url || !serviceRoleKey) {
-  console.error('Set NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY first.');
-  process.exit(1);
-}
-
-const supabase = createClient(url, serviceRoleKey, {
-  auth: { persistSession: false, autoRefreshToken: false },
-});
-
 const OWNER_EMAIL = 'owner@northlight.example';
 const SLUG = 'northlight-dental-demo';
-/** 360dialog identifies a business by this id: use it in test webhooks. */
-const PHONE_NUMBER_ID = process.env.DEMO_PHONE_NUMBER_ID ?? 'demo-phone-number';
+/** 360dialog identifies a business by this id. */
+export const PHONE_NUMBER_ID = 'demo-phone-number';
+export const TIME_ZONE = 'America/New_York';
 
 const services = [
   { name: 'Check-up and cleaning', duration_minutes: 45, price_cents: 12000 },
@@ -58,7 +33,7 @@ const knowledge = [
     title: 'Insurance and payment',
     category: 'Payment',
     content:
-      'We accept cards and cash. We give every patient an itemised receipt to send to their insurer. Payment is due on the day.',
+      'We accept cards and cash. We give every patient an itemized receipt to send to their insurer. Payment is due on the day.',
   },
   {
     title: 'Before a whitening session',
@@ -80,7 +55,8 @@ const templates = [
   'appointment_cancellation',
 ];
 
-async function must(label, query) {
+/** Runs a query and names it when it fails. */
+export async function must(label, query) {
   const { data, error } = await query;
 
   if (error) {
@@ -90,7 +66,7 @@ async function must(label, query) {
   return data;
 }
 
-async function removePreviousDemo() {
+async function removePreviousDemo(supabase) {
   await must('delete demo business', supabase.from('tenants').delete().eq('slug', SLUG));
   const { users } = await must('list users', supabase.auth.admin.listUsers({ perPage: 1000 }));
   const previous = users.find(({ email }) => email === OWNER_EMAIL);
@@ -100,8 +76,9 @@ async function removePreviousDemo() {
   }
 }
 
-async function main() {
-  await removePreviousDemo();
+/** @returns {Promise<string>} The id of the new business. */
+export async function createBusiness(supabase) {
+  await removePreviousDemo(supabase);
 
   const tenant = await must(
     'create business',
@@ -113,7 +90,7 @@ async function main() {
         plan: 'professional',
         billing_email: OWNER_EMAIL,
         country: 'US',
-        timezone: 'America/New_York',
+        timezone: TIME_ZONE,
         business_type: 'dental',
       })
       .select('id')
@@ -182,25 +159,20 @@ async function main() {
       .insert({ id: user.id, tenant_id, role: 'owner', full_name: 'Maya Ellison' }),
   );
 
+  return tenant_id;
+}
+
+/** A link that signs you in as the owner. It works once. */
+export async function createSignInLink(supabase, appUrl) {
   const { properties } = await must(
     'create sign-in link',
     supabase.auth.admin.generateLink({ type: 'magiclink', email: OWNER_EMAIL }),
   );
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? 'http://localhost:3000';
-  const signIn = new URL('/auth/callback', appUrl);
-  signIn.search = new URLSearchParams({
+  const link = new URL('/auth/callback', appUrl);
+  link.search = new URLSearchParams({
     token_hash: properties.hashed_token,
     type: 'magiclink',
   }).toString();
 
-  console.log('Northlight Dental is ready.');
-  console.log(`  Business id:      ${tenant_id}`);
-  console.log(`  WhatsApp number:  ${PHONE_NUMBER_ID}`);
-  console.log('  Open the dashboard (the link works once):');
-  console.log(`  ${signIn}`);
+  return link.href;
 }
-
-main().catch((error) => {
-  console.error(`Seed failed. ${error.message}`);
-  process.exit(1);
-});
