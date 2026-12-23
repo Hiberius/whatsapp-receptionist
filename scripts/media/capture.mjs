@@ -1,12 +1,12 @@
 /**
  * Takes every picture in the README from the running app: the screenshots, the two
- * animations and the share card. Nothing is drawn by hand, so when the interface
+ * animations, the share card and the invitation to work with us. Nothing is drawn by hand, so when the interface
  * changes the pictures change with it.
  *
  *   npm run dev      in one terminal
  *   npm run demo     in another, to put something in it
  *   npm run media    right after
- *   npm run media -- booking card    only some: screenshots, booking, handoff, card
+ *   npm run media -- booking card    only some: screenshots, booking, handoff, card, hire
  *
  * It ends by answering a demo customer, so run `npm run demo` again before a new round.
  */
@@ -17,10 +17,13 @@ import { createClient } from '@supabase/supabase-js';
 import sharp from 'sharp';
 
 import { createSignInLink } from '../demo/business.mjs';
-import { buildScene, CARD_CSS, goTo, STAGE, STAGE_CSS } from './scenes.mjs';
+import { buildScene, CARD_CSS, goTo, HIRE_CSS, STAGE, STAGE_CSS } from './scenes.mjs';
 
 const OUTPUT = 'docs/media';
 const DESKTOP = { width: 1280, height: 800 };
+/** Shown two in a row in the README, where a whole desktop window would be too small to read. */
+const DETAIL = { width: 720, height: 760 };
+const DETAIL_HEIGHT = 560;
 const PHONE = { width: 390, height: 844 };
 const FRAME_MS = 1000 / 30;
 /** The pages are flat color and small text, which lossy compression ruins first. */
@@ -47,26 +50,27 @@ async function openConversation(page, name) {
   await wait(400);
 }
 
-async function save(page, name) {
-  const picture = await page.screenshot({ animations: 'disabled' });
+async function save(page, name, options = {}) {
+  const picture = await page.screenshot({ animations: 'disabled', ...options });
   writing.push(sharp(picture).webp(LOSSLESS).toFile(`${OUTPUT}/${name}.webp`));
 }
 
 async function takeScreenshots(page) {
   await page.setViewportSize(DESKTOP);
+  await open(page, '/dashboard');
+  await save(page, 'today');
+
+  await page.setViewportSize(DETAIL);
   for (const [path, name] of [
-    ['/dashboard', 'today'],
     ['/conversations', 'conversations'],
     ['/calendar', 'calendar'],
     ['/knowledge', 'knowledge'],
     ['/settings/services', 'services'],
   ]) {
     await open(page, path);
-    await save(page, name);
+    const { y } = await page.locator('main').boundingBox();
+    await save(page, name, { clip: { x: 0, y, width: DETAIL.width, height: DETAIL_HEIGHT } });
   }
-  await openConversation(page, 'Marcus Bell');
-  await save(page, 'conversation');
-
   await page.setViewportSize(PHONE);
   await open(page, '/dashboard');
   await save(page, 'phone-today');
@@ -133,7 +137,7 @@ async function readHandoff(page) {
   await page
     .getByLabel('Your reply')
     .fill(
-      'Marcus, this is Maya at Northlight. Can you be here at 8:30? I will open early for you.',
+      'Marcus, this is Maya at Northlight. Come straight in, I will see you as soon as you arrive.',
     );
   await page.getByRole('button', { name: 'Send reply' }).click();
   await page.locator('.message-human').waitFor();
@@ -241,6 +245,28 @@ async function drawShareCard(browser, { thread }) {
   await page.screenshot({ path: 'src/app/opengraph-image.png' });
 }
 
+/** The way to us, in the README. The whole picture is a link, so the button only has to look like one. */
+async function drawInvitation(browser) {
+  const page = await openStage(browser, {
+    viewport: { width: 1280, height: 400 },
+    scale: 2,
+    css: HIRE_CSS,
+  });
+  await page.evaluate((logo) => {
+    document.body.innerHTML = `
+      <div class="hire">
+        <h2>You do not have to<br />install it yourself.</h2>
+        <div>
+          <p>We set it up on your number, connect it to the tools you use, or build you something new.</p>
+          <span class="button">Get a proposal</span>
+        </div>
+        <footer>${logo}<strong>Generation L</strong><span>christian@generationl.agency</span></footer>
+      </div>`;
+  }, GENERATION_L);
+  await wait(200);
+  await save(page, 'work-with-us');
+}
+
 const parts = process.argv.slice(2);
 const wants = (part) => parts.length === 0 || parts.includes(part);
 
@@ -267,6 +293,7 @@ try {
   if (wants('booking')) await animate(browser, 'booking', booking);
   if (wants('handoff')) await animate(browser, 'handoff', handoff);
   if (wants('card')) await drawShareCard(browser, booking);
+  if (wants('hire')) await drawInvitation(browser);
   await Promise.all(writing);
   console.log(`Done: ${OUTPUT} and src/app/opengraph-image.png`);
 } finally {

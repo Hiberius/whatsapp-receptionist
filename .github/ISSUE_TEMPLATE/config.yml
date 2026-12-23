@@ -1,11 +1,11 @@
 blank_issues_enabled: false
 contact_links:
-  - name: 💬 Discussions
+  - name: Have us set it up or build something like it
+    url: https://generationl.agency/get-a-proposal?utm_source=github
+    about: We are Generation L, the people who made this. Tell us what you need.
+  - name: Report a security problem
+    url: https://github.com/Hiberius/whatsapp-receptionist/blob/main/SECURITY.md
+    about: By email, please. Not in a public issue.
+  - name: Ideas and conversations
     url: https://github.com/Hiberius/whatsapp-receptionist/discussions
-    about: Ask open-ended questions, share ideas, show what you built.
-  - name: 📚 Documentation
-    url: https://github.com/Hiberius/whatsapp-receptionist#readme
-    about: Check the README, FAQ, and docs/ before opening an issue.
-  - name: 🔐 Security vulnerability
-    url: https://github.com/Hiberius/whatsapp-receptionist/security/advisories/new
-    about: Report a security issue privately. Do not open a public issue.
+    about: Show what you built, or think out loud.

@@ -1,174 +1,85 @@
-# Frequently Asked Questions
+# Questions people ask
 
-## About the project
+### Is there an open-source WhatsApp bot for appointments?
 
-### Why open source?
+This one, under the MIT license. It answers customers, quotes your prices, books, moves and cancels appointments, sends reminders and calls a person when it should. You can use it for your business, change it, or run it for your clients.
 
-Because the AI receptionist space is dominated by closed SaaS products charging €100+/month per location. Small studios in Italy and Europe deserve a self-hostable, GDPR-native option. Open-sourcing the codebase also forces it to be honest: no hidden tricks, no telemetry phoning home, no "premium tier" lock-ins of features that should be free.
+### Can customers book an appointment on WhatsApp?
 
-### Why MIT license?
+Yes, without leaving the chat. They write as they normally would, choose one of the times offered, and the appointment is in your calendar. The times are computed from your opening hours, the length of the service and what is already booked.
 
-To maximise adoption and let people fork commercially. If you build a paid SaaS on top of this, that's fine — just don't pretend you wrote it from scratch. Attribution in the footer / about page is appreciated but not required by the licence.
+### Are WhatsApp bots allowed?
 
-### Is it really production-ready?
+Through the official WhatsApp Business API, yes, and that is what this uses. Automating a personal account is what gets numbers blocked, and nothing here does it.
 
-The code is. The setup is not zero-config. You need to:
+Since January 2026 Meta [bars general-purpose assistants](https://techcrunch.com/2025/10/18/whatssapp-changes-its-terms-to-bar-general-purpose-chatbots-from-its-platform/) from the API: products where chatting with an AI is the product. A business that uses AI to serve its own customers is not what the rule is about. Your part of the deal is to write first only through approved templates, and to stop when somebody asks. The app does both.
 
-1. Get Meta WhatsApp Business approval (1–3 weeks; this is on Meta, not us)
-2. Provision Supabase, Stripe, Anthropic, ElevenLabs, Upstash accounts
-3. Configure DNS, SSL, CSP, env vars
-4. Have a DPO sign off on your Privacy Policy / DPA if you process EU data
+### What does it cost to run?
 
-Once those are done, the codebase has been built to handle production traffic: tested, observable, secure by default.
+The software is free. You pay for the services under it: a WhatsApp number through 360dialog, a Supabase database, Claude, and a place to run it. [The table in the deployment guide](DEPLOYMENT.md#what-you-need) has the prices we found.
 
-### Who built this?
+Since October 2026 Meta charges for replies too, after the first 1,000 a month for each number. Many calculators online still say that replies are free.
 
-Christian Calabrò ([@hiberius](https://github.com/Hiberius)) — performance marketer turned developer, based in Italy. The project was built as a real attempt to ship a SaaS for Italian SMBs, then open-sourced because the market is harder to monetise than expected and the code is more useful as a portfolio + community asset.
+### How is it different from Meta Business Agent?
 
-## Comparing to alternatives
+Meta's own agent lives inside the WhatsApp Business app and is quicker to switch on. It answers and, [with a calendar connected](https://faq.whatsapp.com/1474886260686868), it books. On the API it is [billed by the token](https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing), about 4 to 5 US cents a message by Meta's own estimate.
 
-### How is this different from Cal.com?
+With this one the rules are yours to read and change, the conversations are in your database, and you choose who gets called and when. In exchange you have to run it, or have it run.
 
-Cal.com is a brilliant booking platform but doesn't include AI. This project has AI baked in: it understands voice notes, classifies intent, hands off to humans only when needed. Cal.com is also primarily web-form-driven; this is WhatsApp-driven.
+### How is it different from an n8n workflow?
 
-### How is this different from Calendly / Bookedin / Setmore?
+n8n is a tool to connect services, and people build WhatsApp bots with it. You draw the flow and you own every corner case: two people taking the same slot, the reminder that must not go out, the customer who wrote STOP, the 24-hour window. Here those are already written and tested.
 
-Those are closed-source SaaS. They don't let you self-host, don't provide GDPR Art. 15/17 endpoints natively, and don't speak Italian B2B fiscal compliance (SDI). They charge per location. This is one repo for unlimited tenants.
+The licenses differ as well. n8n is [fair-code](https://docs.n8n.io/n8n-community-license/sustainable-use-license): free inside your company, with limits on offering it to clients. This is MIT.
 
-### How is this different from a generic chatbot like Botpress / Rasa?
+### Can I use my current number?
 
-Generic chatbot frameworks give you the language model wiring. This gives you the entire vertical stack pre-tuned for booking flows: opt-out handling, escalation rules, calendar conflict detection, multi-tenant RLS, GDPR endpoints, Italian SDI. It's a finished product, not a framework.
+A number works either with the WhatsApp Business app or with the API. 360dialog can [run both on the same number](https://360dialog.com/blog/whatsapp-coexistence/) in some cases: ask them before you move a number that customers already know.
 
-## Setup and self-hosting
+### Which languages does it speak?
 
-### Do I need WhatsApp Business approved?
+English and Italian, in the language of the message. A model could reply in others, but the parts that must not be wrong are written by hand: dates, times, emergencies, STOP. Adding a language means adding those, in [`booking-language/`](../src/server/ai/booking-language/) and [`messages/`](../src/server/messages/). We would be glad to have more.
 
-Yes, if you want to use real WhatsApp. The Meta Business verification process takes 1–3 weeks and requires legal documentation. For local development you can use the Meta Cloud API sandbox numbers (free, limited).
+### Which model does it use? Can I change it?
 
-### What's the cost to run this?
+Claude Opus 5.6 writes the replies and Claude Haiku 5.5 sorts the messages. Two settings, `ANTHROPIC_MODEL_PRIMARY` and `ANTHROPIC_MODEL_FAST`, choose other Claude models. Another provider needs a class with one method, next to [`anthropic-adapter.ts`](../src/server/ai/anthropic-adapter.ts).
 
-Rough estimate for **1 small tenant** (1 studio, ~500 conversations/month):
+### Does it work without AI?
 
-- Supabase: free tier (Hobby) — €0
-- Vercel: free tier (Hobby) — €0
-- Anthropic: ~€5–15/month (depends on conversation length)
-- ElevenLabs: free tier or €5/month — €0–5
-- Upstash: free tier — €0
-- Stripe: % of transactions only
-- Total: **€5–25/month**
+Yes. Without a key it still books, answers about prices and hours, and calls a person, with fixed rules. It understands fewer ways of saying things.
 
-For **100 tenants** (agency / multi-location):
+### Can it invent a price or a free slot?
 
-- Supabase Pro: €25/month
-- Vercel Pro: €20/user
-- Anthropic with prompt caching: ~€100–300/month
-- ElevenLabs Starter: €22/month
-- Upstash Pay-as-you-go: €10–30/month
-- Total: **€200–500/month**
+Prices and opening hours are copied from your settings, and free times are computed by code. For the other questions a model writes the answer from your notes, with the instruction to say so when the answer is not there. A model can still get something wrong, so read the conversations of the first weeks.
 
-### Can I deploy without Stripe?
+### What happens in an emergency?
 
-Yes. The billing module is optional. Set the Stripe env vars to placeholders and the relevant routes will return 503. The rest of the app works normally.
+The assistant does not answer it. A fixed list of signals, in both languages, sends the conversation to a person before any model reads it. The customer is told that someone is coming, and your team gets an email. It is a safety net for a front desk. It is not an emergency service.
 
-### Can I use OpenAI instead of Anthropic?
+### Does it understand voice notes?
 
-A fallback adapter exists in `src/server/ai/`. Set `OPENAI_API_KEY` and edit `src/server/ai/llm.ts` to switch the primary provider. We recommend Anthropic Claude Sonnet for production because of its tool-use reliability and prompt caching.
+Yes, if you connect ElevenLabs. They are transcribed and answered in writing. When the recording is empty or unclear, a person is asked to listen.
 
-### Is voice (ElevenLabs) optional?
+### Can it answer the phone?
 
-Yes. If you don't set `ELEVENLABS_API_KEY`, voice messages will be received but not transcribed (the user gets a polite text fallback). Outbound voice replies are also disabled.
+No. It works in writing, on WhatsApp.
 
-### Does this work without Supabase?
+### Do customers know that they are talking to an AI?
 
-Not out of the box. Supabase is tightly integrated for Auth + Postgres + RLS + Storage. You could swap the auth layer and Postgres host for alternatives (Clerk + Neon, or self-hosted Postgres), but it's a non-trivial refactor. PRs for alternative backends are welcome.
+The first reply of a conversation says so. You can switch that off in the settings. Before you do, check the law where you are: in the European Union the AI Act asks for it.
 
-### Italian-only?
+### Is it GDPR compliant?
 
-No. Marketing copy is bilingual (`README.md` English, `README.it.md` Italian). All internal copy is English by default. Conversation language is auto-detected from the customer's WhatsApp message — Italian and English are both well-tuned, other languages work via Claude's multilingual capabilities.
+Compliance belongs to a business, and software can only help. What is here: exports and deletion for a customer and for a whole business, a limit on how long data is kept, encrypted keys, logs without personal data, and one region for the functions. What stays with you: contracts with the services you use, a legal basis, and your privacy notice. We are not lawyers.
 
-## GDPR and compliance
+### Can I run it for several businesses?
 
-### Does GDPR-ready mean I can use it in EU production?
+Yes. Each one has its own number, settings, notes and conversations, and its data is kept apart from the others. There are plans with monthly limits if you want to charge for it.
 
-The codebase implements technical measures: Art. 15 export endpoint, Art. 17 delete endpoint, audit logging, EU-only hosting, PII redaction in logs, encrypted OAuth tokens. **You still need**:
+### Can I change the name and the look?
 
-- A DPO assessment (or self-assessment if you're a small operator)
-- A DPA signed with each B2B tenant
-- A Privacy Policy approved by a privacy lawyer for your jurisdiction
-- A Cookie Banner / Consent Management Platform if you add tracking
-- Data Processing Register (ROPA)
+Yes. The name is `NEXT_PUBLIC_APP_NAME`, the colors are in [`tokens.css`](../src/styles/tokens.css). MIT asks you to keep the copyright notice in the code.
 
-The codebase makes compliance achievable but doesn't automate the legal work.
+### Can you set it up for us?
 
-### Where is data hosted?
-
-All defaults point to EU regions:
-
-- Supabase: Frankfurt
-- Vercel: `fra1` (Frankfurt)
-- Upstash: EU region
-- Anthropic: EU region available, configure during account setup
-- ElevenLabs: EU available
-
-Voice audio files in Supabase Storage are also EU-hosted.
-
-### Are passwords ever stored?
-
-No. The auth flow is password-less (magic link via email). Supabase issues short-lived JWTs in httpOnly cookies.
-
-## Licensing and commercial use
-
-### Can I sell a SaaS based on this?
-
-Yes. MIT licence permits commercial use, modification, redistribution. You don't need our permission. Attribution is appreciated, not required.
-
-### Can I white-label it for my agency?
-
-Yes. The codebase already has white-label support in the Agency tier mock. You can rebrand the entire frontend and resell.
-
-### Do I owe royalties?
-
-No. MIT is unconditional.
-
-## Contributing
-
-### Do I need to be a TypeScript expert?
-
-No. Many parts of the codebase are well-isolated and approachable. Documentation typos, copy improvements, translations, screenshot updates, and bug reports are all valuable.
-
-### Can I use Claude Code to contribute?
-
-Yes! There's a `CLAUDE.md` at the repo root that primes Claude Code with project context. Run `claude` in the repo and follow the suggested workflow in `CONTRIBUTING.md`.
-
-### What if my PR is rejected?
-
-We try to give clear feedback. Common rejection reasons: out-of-scope feature, breaks existing tests, no rationale documented. Re-submission after addressing feedback is welcome.
-
-## Troubleshooting
-
-### `npm install` fails
-
-Make sure you're on Node 22+. Check `.nvmrc`. If you use `nvm`, run `nvm use`.
-
-### `npm run verify` fails on lint
-
-Run `npm run lint:fix` first. The lint threshold is 60 warnings; CI fails above that.
-
-### Webhook verification fails locally
-
-Local dev doesn't verify webhook signatures by default unless you set the secret env vars. For local Stripe testing, use `stripe listen --forward-to localhost:3000/api/webhook/stripe`.
-
-### TypeScript errors after pulling main
-
-Run `npm run typecheck` to see them. The `exactOptionalPropertyTypes` flag is strict — if your IDE shows errors, often a `?: T` should be `?: T | undefined` or vice versa.
-
-### "Module not found" after `git pull`
-
-`rm -rf node_modules .next && npm install` usually fixes it.
-
-## Still stuck?
-
-- Check [docs/](.) for deeper dives
-- Search [GitHub Issues](https://github.com/Hiberius/whatsapp-receptionist/issues)
-- Ask in [GitHub Discussions](https://github.com/Hiberius/whatsapp-receptionist/discussions)
-- Email **support@whatsapp-receptionist.dev** (best-effort response)
+Yes. We are Generation L, and [this is what we do](../README.md#work-with-us).

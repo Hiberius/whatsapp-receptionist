@@ -1,151 +1,75 @@
 # Database
 
-WhatsApp Receptionist uses **Supabase Postgres** with Row-Level Security as its primary datastore. This document covers the schema, the migration workflow, and how multi-tenant isolation is enforced at the database level.
+Postgres on Supabase: 22 tables, 12 migrations, row level security on every table. The schema is written by hand in [`supabase/migrations/`](../supabase/migrations/), and there is no ORM.
 
-## Schema overview
+## Tables
 
-21 tables, organised by domain:
+| What | Tables |
+| --- | --- |
+| The business | `tenants`, `users`, `tenant_config`, `services`, `business_hours` |
+| Conversations | `conversations`, `messages`, `opt_outs` |
+| Appointments | `appointments` |
+| What the assistant knows | `knowledge_base`, `ai_prompts` |
+| WhatsApp | `integrations`, `whatsapp_message_templates`, `whatsapp_outbox_jobs`, `whatsapp_voice_jobs`, `voice_events`, `webhook_events` |
+| Plans | `usage_metrics`, `billing_events`, `invoices` |
+| Records | `audit_log`, `contact_submissions` |
 
-### Tenants and identity
-- `tenants` — one row per business using the system
-- `users` — Supabase auth users (mirrored)
-- `tenant_users` — many-to-many with `role` (owner / admin / member)
-- `tenant_config` — per-tenant settings (timezone, locale, AI personality, voice ID, escalation rules)
+`tenants` is a business. Everything else points to it with `tenant_id`, except `contact_submissions`, which holds the messages of the public contact form.
 
-### Services and availability
-- `services` — bookable services (name, duration, price, operator)
-- `business_hours` — per day of week + per service overrides
+`integrations` keeps the WhatsApp and Google connections of each business. The keys inside are encrypted by the app before they get there.
 
-### Conversations and messaging
-- `conversations` — one per WhatsApp customer
-- `messages` — every inbound + outbound message
-- `opt_outs` — customers who explicitly opted out
-- `voice_events` — audio download + transcription tracking
-- `whatsapp_message_templates` — Meta-approved templates synced from WABA
-- `whatsapp_outbox_jobs` — queued outbound messages
-- `whatsapp_voice_jobs` — queued voice processing
+## Who can read what
 
-### Booking
-- `appointments` — confirmed bookings with calendar event reference
-- `webhook_events` — idempotency log (Stripe + WhatsApp webhooks)
+Only the server. The last migration takes every right on every table away from `anon` and `authenticated`, the two roles a browser can have. Before that, an owner who called the REST API of Supabase directly could change their own plan.
 
-### Knowledge and AI
-- `ai_prompts` — per-tenant prompt overrides
-- `knowledge_base` — Q&A pairs, FAQs, service descriptions for retrieval
+The server uses the service role, which row level security does not stop. The filter on the business is in the code of each query, and the tests check that it is there.
 
-### Integrations
-- `integrations` — encrypted OAuth tokens (Google Calendar, etc.)
+The policies are a second barrier, and the one you build on if you want the browser to read a table: grant that table, and nothing more. They read the business and the role from the signed session, through `current_tenant_id()` and `current_tenant_role()`. The roles are `owner`, `admin` and `member`. Members read, owners and admins also answer customers and change settings, and only the owner can close the account.
 
-### Billing and compliance
-- `billing_events` — Stripe subscription events log
-- `invoices` — issued invoices with SDI status
-- `usage_metrics` — monthly conversation counts, voice minutes, etc.
-- `audit_log` — immutable record of GDPR + admin actions
-- `contact_submissions` — public contact form submissions (with rate limit)
+`npm run db:lint` reads the migrations and fails if a table is created without row level security.
 
-## Row-Level Security pattern
+## Two appointments at the same time
 
-Every tenant-scoped table follows this pattern:
+The app checks before it books. Two customers can still pick the same slot in the same second, so the database has the last word: an `exclude` constraint refuses an appointment that overlaps a confirmed one of the same business. The second customer is offered other times.
 
-```sql
-ALTER TABLE conversations ENABLE ROW LEVEL SECURITY;
+## Queues
 
-CREATE POLICY conversations_tenant_isolation ON conversations
-  FOR ALL
-  USING (tenant_id = (auth.jwt() ->> 'tenant_id')::uuid);
-```
+`whatsapp_outbox_jobs` and `whatsapp_voice_jobs` are the queues. `claim_whatsapp_outbox_jobs()` takes a batch with `for update skip locked`, so two workers never take the same row, and gives back jobs left behind by a worker that died. A job is tried five times before it is set aside as `dead_letter`.
 
-This means: even if application code forgets to filter by `tenant_id`, the database will return zero rows. RLS is the security boundary.
+## Searching the notes
 
-The `tenant_id` is pulled from the user's JWT app_metadata, which is set by Supabase Auth at login time and signed with the project secret. End users cannot forge it.
+`knowledge_base` has a `vector` column. With an OpenAI key, notes are searched by meaning through `match_knowledge_base()`. Without one, they are searched by word.
 
-## Migration workflow
-
-Migrations live in `supabase/migrations/` as plain SQL files, named with timestamp prefix:
-
-```
-supabase/migrations/
-├── 202604240001_initial_schema.sql
-├── 202604250001_audit_log.sql
-├── 202604260001_voice_events.sql
-├── 202604270001_whatsapp_outbox.sql
-├── 202604280001_billing_events.sql
-├── 202605080001_audit_log_gdpr_actions.sql
-└── 202605080002_contact_submissions.sql
-```
-
-### Local development
-
-If you have the Supabase CLI:
+## Changing the schema
 
 ```bash
-npx supabase init
-npx supabase start          # local Postgres + auth + storage
-npx supabase db push        # apply migrations
-```
-
-If you prefer Supabase Cloud, point `NEXT_PUBLIC_SUPABASE_URL` to your project and run:
-
-```bash
-npx supabase link --project-ref <your-project-ref>
+npx supabase migration new add_something
+npm run db:lint
+npm run test:db
 npx supabase db push
 ```
 
-### Production
+Write a new file every time. A migration that has already run somewhere must not change.
 
-The recommended workflow is:
+A new table needs a `tenant_id`, row level security, a policy, and a line in the export of [`data-export.ts`](../src/server/gdpr/data-export.ts). A test compares that list with the schema and fails when a table is missing.
 
-1. Create a migration locally
-2. Test against a Supabase staging branch
-3. Merge to main → CI verifies typecheck + tests
-4. Manually run `supabase db push` against production
-5. Verify with `npm run db:lint` (RLS coverage check)
+`npm run test:db` runs all the migrations on [PGlite](https://pglite.dev), a Postgres that lives inside the test, so it needs no Docker. In CI the same isolation tests also run on a real Supabase.
 
-Never edit a migration that has been applied to production. Always create a new forward migration.
+## How long data is kept
 
-## RLS lint script
+| Data | Kept for |
+| --- | --- |
+| Conversations and messages | 24 months after the last message |
+| Voice recordings and transcription records | 90 days |
+| Webhook logs | 12 months |
+| A closed account | 30 days, then erased |
 
-`scripts/check-rls-migration.mjs` parses every migration and verifies:
+The numbers are in [`data-retention.ts`](../src/server/gdpr/data-retention.ts) and in the privacy page. A test fails if the two disagree.
 
-- Every `CREATE TABLE` is followed by `ALTER TABLE ... ENABLE ROW LEVEL SECURITY`
-- Every table has at least one `CREATE POLICY` referencing it
-- No table is silently exposed to anonymous users
+The first run on an old installation can delete a lot. Ask for the numbers before you let it:
 
-It runs as part of `npm run verify` and CI.
-
-## Indexes
-
-Indexes are added explicitly in migrations. Common patterns:
-
-- `tenant_id` on every tenant-scoped table (required for RLS performance)
-- Composite `(tenant_id, created_at DESC)` for time-ordered listings
-- Unique constraints on natural keys (e.g., `(tenant_id, customer_phone_e164)` for conversations)
-
-## Type generation
-
-Drizzle ORM is used for type-safe queries. The schema is defined in `src/lib/db/schema.ts` and types flow from there into server services. There's no separate type generation step — Drizzle infers everything.
-
-## Backups and disaster recovery
-
-- Supabase Pro: daily automatic backups, 7-day retention
-- Supabase Team: 30-day retention, point-in-time recovery
-- Self-host: configure `pg_dump` cron to encrypted S3 / R2 bucket
-
-The `INTERNAL_JOB_SECRET` cron job `gdpr-hard-delete` runs at 3 AM daily and permanently removes tenants past their 30-day grace period.
-
-## Privacy and retention
-
-- **Conversation messages**: retained 24 months rolling, then deleted
-- **Voice audio files**: retained 90 days
-- **Audit log**: never deleted (compliance requirement)
-- **Invoices**: retained 10 years (Italian fiscal law)
-- **Tenants soft-deleted**: 30-day grace period before hard delete
-
-These are hardcoded in `src/server/gdpr/` and `src/server/storage/`. Adjust if your jurisdiction requires different retention.
-
-## Performance tips
-
-- Always include `tenant_id` in `WHERE` clauses, even when RLS would handle it. RLS uses indexes; manual filtering helps the planner.
-- Use `LIMIT` on conversation listings — there's no automatic pagination guard
-- Avoid `SELECT *` in hot paths; pick only columns you need
-- For analytics queries, use Supabase's read replicas (Pro tier) instead of the primary
+```bash
+curl -X POST "$APP_URL/api/internal/jobs/data-retention" \
+  -H "x-job-secret: $INTERNAL_JOB_SECRET" \
+  -H 'content-type: application/json' -d '{"dryRun": true}'
+```

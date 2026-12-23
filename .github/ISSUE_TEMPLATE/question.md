@@ -1,28 +1,11 @@
 ---
 name: Question
-about: Ask a question about the project (consider GitHub Discussions first for open-ended questions)
-title: '[Question] '
+about: Something the documentation does not explain
+title: ''
 labels: question
 assignees: ''
 ---
 
-## Your question
+**What would you like to know?**
 
-<!-- Clear, specific. Avoid "how do I" without context. -->
-
-## What you've tried
-
-<!-- Show what you've already attempted, what docs you've consulted. -->
-
-## Context
-
-- Where you got stuck:
-- What you were building:
-- Self-host or cloud:
-
-## Have you checked
-
-- [ ] [README.md](../../README.md)
-- [ ] [docs/FAQ.md](../../docs/FAQ.md)
-- [ ] [docs/ARCHITECTURE.md](../../docs/ARCHITECTURE.md)
-- [ ] Existing GitHub Discussions
+**Where did you look?** The [FAQ](https://github.com/Hiberius/whatsapp-receptionist/blob/main/docs/FAQ.md) and the [deployment guide](https://github.com/Hiberius/whatsapp-receptionist/blob/main/docs/DEPLOYMENT.md#when-something-is-wrong) answer the most common ones. If they should have answered yours, say so and we will fix them.

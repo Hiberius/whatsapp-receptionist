@@ -29,7 +29,7 @@ export const STAGE_CSS = `
   .stage .visit.is-new > span { display: block; grid-column: 2; color: var(--good); font-weight: 600; }
   .stage .today h1 { margin: 20px 0 4px; font-size: 24px; }
   .stage .today .day { grid-template-columns: minmax(0, 1fr); padding: 8px 0; }
-  .stage .today .day-date { display: none; }
+  .stage .today .day-date { margin: 4px 0 0; color: var(--text-muted); }
   .stage .today h2 { font-size: 17px; }
   .stage .waiting { margin: 16px 0 0; padding: 16px 18px 6px; }
   .stage .waiting h2 { font-size: 18px; }
@@ -213,4 +213,17 @@ export const CARD_CSS = `
   .share .message-meta { font-size: 18px; margin-top: 8px; }
   .share .message-meta span { display: none; }
   .share .message { max-width: none; margin: 0; }
+`;
+
+/** The invitation to work with us. */
+export const HIRE_CSS = `
+  html, body { height: 100%; margin: 0; overflow: hidden; background: var(--call); color: var(--on-call); }
+  .hire { display: grid; grid-template-columns: 1.35fr 1fr; grid-template-rows: 1fr auto; column-gap: 72px; align-items: center; height: 100%; padding: 48px 64px 40px; box-sizing: border-box; }
+  .hire h2 { margin: 0; color: inherit; font-size: 66px; line-height: 1.02; letter-spacing: -0.03em; white-space: nowrap; }
+  .hire p { margin: 0 0 24px; font-size: 24px; line-height: 1.4; }
+  .hire .button { min-height: 60px; padding: 0 28px; border: 0; border-radius: 10px; font-size: 24px; }
+  .hire footer { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; font-size: 22px; }
+  .hire footer svg { width: auto; height: 22px; }
+  .hire footer strong { font-family: var(--font-display); font-weight: 600; }
+  .hire footer span { margin-left: auto; }
 `;

@@ -1,70 +1,35 @@
-# Security Policy
+# Security
 
-## Supported Versions
+## Reporting a problem
 
-This project is currently in early development (v0.1.x). Only the latest commit on `main` receives security fixes.
+Please do not open a public issue. Write to **[christian@generationl.agency](mailto:christian@generationl.agency?subject=Security)** with "security" in the subject.
 
-| Version | Supported |
-|---------|-----------|
-| 0.1.x (latest) | Yes |
-| < 0.1.0 | No |
+Tell us what an attacker could do and how to reproduce it: the file or the endpoint, the steps, and the version or commit. A proof of concept helps.
 
-## Reporting a Vulnerability
+We answer within two working days, and tell you what we found within a week. When the fix is out we publish what happened, with your name if you want it there. Please give us that time before you write about it.
 
-**Please do not report security vulnerabilities through public GitHub issues.**
+## Versions
 
-If you discover a security vulnerability, please report it by email to:
+| Version | Fixes |
+| --- | --- |
+| 0.3 | yes |
+| 0.2 and earlier | no: update, [several of the fixes in 0.3](CHANGELOG.md) are about security |
 
-**christian@hiberius.com**
+## What we want to hear about
 
-Include as much of the following as possible:
+- Reading or changing the data of another business.
+- Getting in without an account, or doing more than your role allows.
+- Making the app accept a fake message or a fake payment.
+- Secrets that end up in a page, a log or the repository.
+- Making the assistant break its fixed rules, or reveal what it should not, with a message.
+- Getting around a rate limit on sign-in, exports or deletions.
 
-- Type of issue (e.g. SQL injection, XSS, authentication bypass, credential leak)
-- Full paths of source file(s) related to the issue
-- Location of the affected source code (tag/branch/commit or direct URL)
-- Step-by-step instructions to reproduce the issue
-- Proof-of-concept or exploit code (if possible)
-- Impact of the issue, including how an attacker might exploit it
+Attacks on people, on the services we depend on, or that need somebody's unlocked computer are out of scope. So is flooding a server with traffic.
 
-## Response Timeline
+## If you run it yourself
 
-- **Acknowledgement**: within 48 hours of receiving your report
-- **Initial assessment**: within 5 business days
-- **Fix timeline**: depends on severity — critical issues will be patched as quickly as possible
+- Keep it behind HTTPS and a proxy that writes `X-Forwarded-For`.
+- Keep `SUPABASE_SERVICE_ROLE_KEY`, `INTERNAL_JOB_SECRET` and `INTEGRATION_CREDENTIALS_ENCRYPTION_KEY` on the server. Whoever has the first one reads everything.
+- Update. We say in the [changelog](CHANGELOG.md) when a version fixes a security problem.
 
-## Scope
-
-The following are in scope for responsible disclosure:
-
-- Authentication and session management flaws
-- Multi-tenant data isolation bypasses (RLS violations)
-- Server-side injection vulnerabilities
-- Credential or secret exposure in source code or build artifacts
-- Insecure direct object references in API endpoints
-- Webhook signature bypass
-- Rate limit bypass on sensitive endpoints
-
-The following are **out of scope**:
-
-- Vulnerabilities requiring physical access to a server
-- Social engineering attacks
-- Denial of service attacks
-- Issues in third-party dependencies without a clear exploit path in this codebase
-
-## Disclosure Policy
-
-We follow a **coordinated disclosure** process. We ask that you give us a reasonable amount of time to address a reported vulnerability before public disclosure. We will credit you in the release notes unless you prefer to remain anonymous.
-
-## Security Hardening Notes
-
-This codebase implements:
-
-- Per-request CSP nonces (no `unsafe-inline`)
-- Row-Level Security (RLS) on all Supabase tables
-- Webhook signature verification (Stripe HMAC, WhatsApp secret header)
-- Rate limiting on all public and internal endpoints (Upstash Redis with in-memory fallback)
-- AES-256-GCM encryption for OAuth credentials stored in the database
-- PII redaction in all log output
-- GDPR Art.15/17 export and deletion endpoints
-
-For questions about security architecture, open a GitHub Discussion.
+[How the app protects data](docs/ARCHITECTURE.md#security), and [who can read what in the database](docs/DATABASE.md#who-can-read-what).

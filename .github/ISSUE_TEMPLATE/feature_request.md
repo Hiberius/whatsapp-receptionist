@@ -1,44 +1,15 @@
 ---
-name: Feature request
-about: Suggest a new feature or improvement
-title: "feat: "
+name: Something is missing
+about: An idea, or a case it does not cover
+title: ''
 labels: enhancement
-assignees: ""
+assignees: ''
 ---
 
-## Summary
+**What are you trying to do?** The situation, before the solution.
 
-A one-paragraph description of the feature and its value.
+**What do you do today instead?**
 
-## Motivation
+**What would you like to happen?**
 
-Why is this needed? What problem does it solve? Who benefits?
-
-## Proposed Solution
-
-Describe the implementation you have in mind. Include API shape, UI sketch, or data model if relevant.
-
-## Alternatives Considered
-
-What other approaches did you consider and why did you rule them out?
-
-## Affected Areas
-
-Check all that apply:
-
-- [ ] WhatsApp integration
-- [ ] AI engine / reply orchestration
-- [ ] Booking / calendar
-- [ ] Billing / Stripe
-- [ ] Voice pipeline (ElevenLabs)
-- [ ] GDPR / data export-delete
-- [ ] Multi-tenancy / auth
-- [ ] Admin panel
-- [ ] Dashboard UI
-- [ ] API endpoint
-- [ ] Database migration
-- [ ] Infrastructure / CI
-
-## Additional Context
-
-Links, references, or mockups that support the request.
+**Would you like to build it?** We are glad to help you find where to start.

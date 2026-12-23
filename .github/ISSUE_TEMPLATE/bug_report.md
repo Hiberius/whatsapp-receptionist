@@ -1,47 +1,24 @@
 ---
-name: Bug report
-about: Something is broken or behaving unexpectedly
-title: "fix: "
+name: Something is broken
+about: It does not do what it should
+title: ''
 labels: bug
-assignees: ""
+assignees: ''
 ---
 
-## Description
+**What happened, and what you expected**
 
-A clear and concise description of the bug.
+**How to make it happen again**
 
-## Steps to Reproduce
+1.
+2.
 
-1. Go to '...'
-2. Call endpoint '...'
-3. Send payload '...'
-4. See error
+**If it is about a reply:** the customer's message and what the assistant answered. Change the names and numbers.
 
-## Expected Behaviour
+**Where you run it:** your computer, Docker or Vercel. Version or commit.
 
-What you expected to happen.
+**Logs**, without keys and phone numbers:
 
-## Actual Behaviour
-
-What actually happened. Include error messages, stack traces, or screenshots.
-
-## Environment
-
-| Field | Value |
-|---|---|
-| Node.js version | `node --version` output |
-| OS | macOS 14 / Ubuntu 22.04 / etc. |
-| Branch / commit | `git rev-parse --short HEAD` |
-| Deployment | local dev / Vercel / Docker |
-
-## Logs
-
-Paste relevant output from the terminal or `setup.log`. Remove any sensitive values before posting.
+```text
 
 ```
-(paste logs here)
-```
-
-## Additional Context
-
-Any other context that might help reproduce the issue.
