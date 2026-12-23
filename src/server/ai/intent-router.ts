@@ -87,6 +87,10 @@ const intentRules: Record<SupportedLanguage, IntentRule[]> = {
         /\b(human|real person|actual person|operator|representative|call me back|give me a call|ring me)\b/,
         /\b(refund|money back|overcharged|charged (?:me )?(?:twice|too much|wrong\w*)|complaint|complain)\b/,
         /\b(speak|talk|chat)\s+(?:to|with)\s+(?:an?|the|your|some)?\s*(?:person|someone|somebody|one|staff|team|manager|receptionist|doctor|dentist|owner)\b/,
+        // "Can I talk to Sarah?": any name counts, except "you" and the customer's own people.
+        /\b(?:can|could|may|want|like|need|prefer|let me|rather)\b.{0,20}\b(?:speak|talk|chat)\s+(?:to|with)\s+(?!(?:you|u|my|him|her|them|it)\b)\w/,
+        /\b(?:anyone|anybody|someone|somebody)\b.{0,20}\b(?:speak|talk) (?:to|with)\b/,
+        /\bis (?:anyone|anybody|someone|somebody) (?:there|around)\b(?! (?:on|at|for|to)\b)|\bput me through\b/,
       ],
     },
     {
@@ -144,8 +148,8 @@ const intentRules: Record<SupportedLanguage, IntentRule[]> = {
       confidence: 0.9,
       minMatches: 2,
       signals: [
-        /\b(cancellare|annullare|annulla|disdire|cancello|annullo|disdico)\b/,
-        /\b(appuntamento|prenotazione|visita)\b/,
+        /\b(cancell(?:are|o|a|i|ate|ami|atemi)|annull(?:are|o|a|i|ate|ami|atemi)|disd(?:ire|ico|ici|ite|etta))\b/,
+        /\b(appuntament[oi]|prenotazion[ei]|visit[ae]|sedut[ae]|lezion[ei])\b/,
       ],
     },
     {
@@ -166,7 +170,12 @@ const intentRules: Record<SupportedLanguage, IntentRule[]> = {
     {
       intent: 'human_handoff',
       confidence: 0.86,
-      signals: [/\b(operatore|persona|umano|segreteria|assistente reale|richiamatemi)\b/],
+      signals: [
+        /\b(operatore|umano|segreteria|assistente reale|persona (?:vera|reale|umana))\b/,
+        /(?<!\bper (?:una|la|un'altra) )\bpersona\b/,
+        /\bparlare con (?!(?:te|mi[ao]|miei|lui|lei)\b)\w/,
+        /\bc'e qualcuno\b|\bmi pass(?:i|a|ate)\b|\b(?:chiamatemi|richiamatemi)\b|\bmi (?:chiamate|telefonate|richiam(?:i|a|ate))\b/,
+      ],
     },
     {
       intent: 'booking_request',

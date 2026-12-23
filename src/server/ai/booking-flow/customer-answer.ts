@@ -1,4 +1,5 @@
 import { normalizeText, type SupportedLanguage } from '@/lib/i18n/language';
+import { containsRefusal } from '@/server/ai/booking-language/refusals';
 
 /** How a customer answers a numbered list. */
 export type CustomerAnswer =
@@ -21,6 +22,8 @@ type AnswerLanguage = {
   filler: ReadonlySet<string>;
   verbs: Readonly<Record<Question, ReadonlySet<string>>>;
   yes: ReadonlySet<string>;
+  /** Words that name a day or a time, and what goes around them. */
+  when: ReadonlySet<string>;
   numbers: Readonly<Record<string, number>>;
   no: RegExp;
   drop: RegExp;
@@ -36,10 +39,19 @@ const answerLanguages: Record<SupportedLanguage, AnswerLanguage> = {
       like want take pick choose prefer go going with for let's lets do the a option number nr slot time
       choice confirm confirmed book it that this one's works work is fine good great
       perfect sounds my appointment would will be have can could me then just hi hello`),
-    verbs: { pick: words('book'), move: words('move change switch'), cancel: words('cancel') },
+    verbs: {
+      pick: words('book see you there'),
+      move: words('move change switch'),
+      cancel: words('cancel'),
+    },
     yes: words(
       'ok okay k yes yeah yep yup sure perfect great confirm confirmed fine good works book',
     ),
+    when: words(`
+      at on in of to at around about this next coming today tonight tomorrow morning afternoon evening noon midday
+      half past quarter o'clock am pm a.m p.m monday tuesday wednesday thursday friday saturday sunday
+      mon tue tues wed thu thur thurs fri sat sun january february march april may june july august september
+      october november december six seven eight nine ten eleven twelve so actually that's`),
     numbers: {
       first: 1,
       '1st': 1,
@@ -67,13 +79,19 @@ const answerLanguages: Record<SupportedLanguage, AnswerLanguage> = {
       il lo la l' le quello quella numero opzione orario slot prendo vorrei voglio scelgo preferisco
       prenota prenotami prenoto blocca facciamo con mi e' allora dai ciao`),
     verbs: {
-      pick: words('prenota'),
+      pick: words('prenota ci vediamo'),
       move: words('sposta spostalo spostala cambia'),
       cancel: words('annulla annullalo annullala cancella disdici'),
     },
     yes: words(
       'ok okay si certo bene benissimo perfetto confermo conferma prendo prenota prenoto blocca',
     ),
+    when: words(`
+      alle alla al allo all' delle della del dell' dalle di da a ore verso oggi stasera stamattina domani dopodomani
+      mattina pomeriggio sera mezzogiorno mezza mezzo quarto e un lunedi martedi mercoledi giovedi venerdi sabato
+      domenica gennaio febbraio marzo aprile maggio giugno luglio agosto settembre ottobre novembre dicembre
+      prossimo prossima questo questa sei sette otto nove dieci undici dodici allora quindi appuntamento
+      visita`),
     numbers: {
       uno: 1,
       primo: 1,
@@ -134,6 +152,39 @@ export function readCustomerAnswer(
   return onlyFillerLeft && tokens.some((token) => pack.yes.has(token))
     ? { kind: 'yes' }
     : { kind: 'none' };
+}
+
+/**
+ * True for "ok, 3pm" and "the Friday one", where the day or the time is all
+ * there is. One more word can turn it around ("I can't do 3pm", "keep the
+ * Friday one"), so with anything else in the message it is safer to ask.
+ */
+export function namesOnlyAChoice(
+  text: string,
+  language: SupportedLanguage,
+  question: Question,
+  /** Names on the list, like the service: "the Friday cleaning". */
+  known: readonly (string | null)[] = [],
+): boolean {
+  const pack = answerLanguages[language];
+  const normalized = normalizeText(text);
+  const names = new Set(known.flatMap((name) => tokenize(normalizeText(name ?? ''))));
+
+  if (text.includes('?') || pack.no.test(normalized) || containsRefusal(text, language)) {
+    return false;
+  }
+
+  return tokenize(normalized).every(
+    (token) =>
+      pack.filler.has(token) ||
+      pack.verbs[question].has(token) ||
+      pack.yes.has(token) ||
+      pack.when.has(token) ||
+      names.has(token) ||
+      token === 'one' ||
+      token in pack.numbers ||
+      /^\d{1,2}(?:[:./]\d{1,2})?(?:am|pm|st|nd|rd|th)?$/.test(token),
+  );
 }
 
 /** True when the text talks about an appointment that exists, not about the times on offer. */

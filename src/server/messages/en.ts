@@ -72,7 +72,9 @@ export const englishMessages: CustomerMessages = {
     pickAppointment: 'Which appointment do you want to cancel? Reply with its number.',
     whichAppointment: (options) =>
       `You have more than one appointment. Which one should I cancel?\n\n${options}`,
-    cancelled: (appointment) => `Cancelled: ${appointment}.`,
+    confirm: (appointment) => `You want to cancel ${appointment}. Reply yes to confirm.`,
+    kept: 'Nothing has been canceled.',
+    cancelled: (appointment) => `Canceled: ${appointment}.`,
   },
   optedOut:
     'Done. You will get no more automatic messages here. If you change your mind, contact us directly.',

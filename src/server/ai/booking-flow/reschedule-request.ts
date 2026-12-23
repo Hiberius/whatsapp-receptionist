@@ -71,8 +71,14 @@ const rescheduleLanguages: Record<SupportedLanguage, RescheduleLanguage> = {
 export async function readRescheduleRequest(input: {
   text: string;
   language: SupportedLanguage;
+  /** When the customer would like to come. */
   request: StructuredBookingRequest;
-  extract: (text: string) => ReturnType<BookingRequestExtractor['extract']>;
+  /** Every day and time in the message, also the ones that no longer suit. */
+  mentioned: StructuredBookingRequest;
+  extract: (
+    text: string,
+    options?: { includeRefused: boolean },
+  ) => ReturnType<BookingRequestExtractor['extract']>;
 }): Promise<RescheduleRequest> {
   const { request } = input;
   const text = normalizeText(input.text);
@@ -81,7 +87,7 @@ export async function readRescheduleRequest(input: {
 
   if (parts) {
     const [source, target] = await Promise.all([
-      input.extract(parts.source),
+      input.extract(parts.source, { includeRefused: true }),
       input.extract(
         /^\d{1,2}(?::\d{2})?$/.test(parts.target)
           ? `${rules.timePrefix} ${parts.target}`
@@ -101,7 +107,7 @@ export async function readRescheduleRequest(input: {
   }
 
   if (!hasTimingPreference(request) || rules.describesOldTime(text)) {
-    return { lookup: request, target: null };
+    return { lookup: input.mentioned, target: null };
   }
 
   return { lookup: withoutTiming(request), target: request };

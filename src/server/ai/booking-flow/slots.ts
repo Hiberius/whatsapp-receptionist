@@ -48,13 +48,13 @@ export async function findSlotsToPropose(input: {
 
 /**
  * Which proposed slot the customer means: by number, or by naming its time
- * ("ok 3pm"). Anything that could be a question returns `null`.
+ * ("ok 3pm") in a message that says nothing else.
  */
 export function chosenSlotIndex(input: {
   answer: CustomerAnswer;
   slots: readonly PendingBookingSlot[];
   request: StructuredBookingRequest;
-  text: string;
+  namesOnlyAChoice: boolean;
 }): number | null {
   const { answer, slots, request } = input;
 
@@ -68,7 +68,7 @@ export function chosenSlotIndex(input: {
       : onlyIndex(slots, (start) => start.minute === 0 && isHour(start.hour, answer.value));
   }
 
-  if (request.timePreference.dayPart !== 'exact_hour' || input.text.includes('?')) {
+  if (request.timePreference.dayPart !== 'exact_hour' || !input.namesOnlyAChoice) {
     return null;
   }
 

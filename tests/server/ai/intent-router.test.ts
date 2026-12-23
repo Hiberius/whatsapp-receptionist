@@ -32,6 +32,40 @@ describe('RuleBasedIntentClassifier', () => {
   });
 });
 
+describe('asking for a person', () => {
+  it.each([
+    'can I talk to Sarah?',
+    'is there anyone I can speak to?',
+    "I'd like to speak with Dr. Moore please",
+    'could you put me through to somebody?',
+    'is anyone there?',
+    'let me talk to a dentist',
+    'I want to talk to someone',
+    'posso parlare con qualcuno?',
+    'vorrei parlare con un dentista',
+    'mi passi il dottore?',
+    "c'è qualcuno?",
+    'mi richiamate per favore?',
+    'voglio una persona vera',
+  ])('hears it in "%s"', async (text) => {
+    const { intent } = await new RuleBasedIntentClassifier().classify({ text });
+
+    expect(intent).toBe('human_handoff');
+  });
+
+  it.each([
+    'I need to talk to my wife first',
+    'nice talking to you',
+    'mi chiamo Luca e vorrei prenotare una visita domani',
+    'Vorrei prenotare una visita per una persona domani',
+    'devo parlarne con mia moglie',
+  ])('does not hear it in "%s"', async (text) => {
+    const { intent } = await new RuleBasedIntentClassifier().classify({ text });
+
+    expect(intent).not.toBe('human_handoff');
+  });
+});
+
 describe('ReplyOrchestrator', () => {
   it('adds AI disclosure when enabled by tenant policy', async () => {
     const orchestrator = new ReplyOrchestrator();

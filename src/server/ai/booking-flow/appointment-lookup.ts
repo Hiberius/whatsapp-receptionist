@@ -5,12 +5,47 @@ import {
   type StructuredBookingRequest,
 } from '@/server/ai/booking-extractor';
 import type { PendingAppointmentReference } from '@/server/ai/booking-flow/state';
+import type { Turn } from '@/server/ai/booking-flow/turn';
+import type { BookingBridgeRepository } from '@/server/ai/booking-flow/types';
+
+const APPOINTMENT_LOOKBACK_MS = 15 * 60_000;
+const APPOINTMENT_LOOKAHEAD_MS = 90 * 24 * 60 * 60_000;
+const MAX_LISTED_APPOINTMENTS = 5;
 
 /** True when the customer said something that tells one appointment from another. */
 export function describesAppointment(request: StructuredBookingRequest): boolean {
   return (
     hasTimingPreference(request) || request.customerName !== null || request.serviceQuery !== null
   );
+}
+
+/**
+ * The upcoming appointments of a customer that fit the description, or every
+ * upcoming one when none does: then `isExact` is false and we have to ask.
+ */
+export async function findCustomerAppointments(
+  repository: BookingBridgeRepository,
+  { input, timezone }: Pick<Turn, 'input' | 'timezone'>,
+  request: StructuredBookingRequest,
+): Promise<{ matches: PendingAppointmentReference[]; isExact: boolean }> {
+  const now = input.occurredAt.getTime();
+  const appointments = await repository.listCustomerAppointments({
+    tenantId: input.tenantId,
+    customerIdentifier: input.customerIdentifier,
+    from: new Date(now - APPOINTMENT_LOOKBACK_MS),
+    to: new Date(now + APPOINTMENT_LOOKAHEAD_MS),
+    limit: MAX_LISTED_APPOINTMENTS,
+  });
+  const upcoming = appointments.map((appointment) => ({
+    ...appointment,
+    scheduledAt: appointment.scheduledAt.toISOString(),
+    timezone,
+  }));
+  const matches = matchingAppointments(upcoming, request);
+
+  return matches.length > 0
+    ? { matches, isExact: true }
+    : { matches: upcoming, isExact: !describesAppointment(request) };
 }
 
 /** The appointments that agree with everything the customer said, soonest first. */

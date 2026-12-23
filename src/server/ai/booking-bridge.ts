@@ -11,10 +11,7 @@ import {
   type BookingRequestExtractor,
   type StructuredBookingRequest,
 } from '@/server/ai/booking-extractor';
-import {
-  describesAppointment,
-  matchingAppointments,
-} from '@/server/ai/booking-flow/appointment-lookup';
+import { findCustomerAppointments } from '@/server/ai/booking-flow/appointment-lookup';
 import type { CustomerAnswer } from '@/server/ai/booking-flow/customer-answer';
 import {
   appointmentLabel,
@@ -36,11 +33,14 @@ import {
   type PendingBookingSlot,
 } from '@/server/ai/booking-flow/state';
 import {
+  asksToKeepAppointment,
   bridgeMetadata,
+  cancellationQuestion,
   changesAppointment,
   changesExistingAppointment,
   conversationKey,
   describeRequest,
+  isAboutTheList,
   isConflict,
   isSideQuestion,
   notHandled,
@@ -49,6 +49,7 @@ import {
   questionFor,
   readAnswer,
   reply,
+  stateFrom,
   type FlowReply,
   type StateDraft,
   type Turn,
@@ -74,11 +75,7 @@ export type {
   CustomerAppointmentForBridge,
 } from '@/server/ai/booking-flow/types';
 
-const STATE_TTL_MS = 30 * 60_000;
-const APPOINTMENT_LOOKBACK_MS = 15 * 60_000;
-const APPOINTMENT_LOOKAHEAD_MS = 90 * 24 * 60 * 60_000;
 const MAX_LISTED_SERVICES = 10;
-const MAX_LISTED_APPOINTMENTS = 5;
 
 /**
  * Books, moves and cancels appointments over several messages. It never asks a
@@ -106,10 +103,23 @@ export class BookingBridgeService {
       locale: formattingLocale(language, input.locale),
       messages: messagesFor(language),
       request: await this.extract(input, timezone, language, input.text),
+      mentioned: await this.extract(input, timezone, language, input.text, {
+        includeRefused: true,
+      }),
     };
-    const reply = state ? await this.continueFlow(turn, state) : await this.startFlow(turn);
+    const answer = await this.answer(turn, state);
 
-    return { ...reply, language };
+    return { ...answer, language };
+  }
+
+  private async answer(turn: Turn, state: ConversationBookingState | null): Promise<FlowReply> {
+    if (asksToKeepAppointment(turn, state)) {
+      await this.clearState(turn);
+
+      return reply(turn.messages.cancellation.kept, 'cancellation_refused');
+    }
+
+    return state ? this.continueFlow(turn, state) : this.startFlow(turn);
   }
 
   private async startFlow(turn: Turn): Promise<FlowReply> {
@@ -386,9 +396,11 @@ export class BookingBridgeService {
       text: turn.input.text,
       language: turn.language,
       request: turn.request,
-      extract: (text) => this.extract(turn.input, turn.timezone, turn.language, text),
+      mentioned: turn.mentioned,
+      extract: (text, options) =>
+        this.extract(turn.input, turn.timezone, turn.language, text, options),
     });
-    const { matches, isExact } = await this.findAppointments(turn, lookup);
+    const { matches, isExact } = await findCustomerAppointments(this.repository, turn, lookup);
     const [appointment, ...others] = matches;
 
     if (!appointment) {
@@ -428,7 +440,7 @@ export class BookingBridgeService {
     state: BookingStateOf<'reschedule_appointment_selection'>,
   ): Promise<FlowReply> {
     const answer = readAnswer(turn, 'move');
-    const appointment = pickAppointment(turn, answer, state.appointments);
+    const appointment = pickAppointment(turn, answer, state.appointments, 'move');
 
     if (appointment) {
       const target = restoreBookingRequest(state.request);
@@ -613,16 +625,19 @@ export class BookingBridgeService {
   // ---------- Canceling an appointment ----------
 
   private async startCancellation(turn: Turn): Promise<FlowReply> {
-    const { matches, isExact } = await this.findAppointments(turn, turn.request);
+    const { matches, isExact } = await findCustomerAppointments(
+      this.repository,
+      turn,
+      turn.mentioned,
+    );
     const [appointment, ...others] = matches;
 
     if (!appointment) {
       return this.appointmentNotFound(turn, 'cancellation_no_appointments_found');
     }
 
-    // Cancel right away only what the customer described: a near miss is a question.
     if (others.length === 0 && isExact) {
-      return this.cancelAppointment(turn, appointment);
+      return this.confirmCancellation(turn, appointment);
     }
 
     await this.saveState(turn, { status: 'cancellation_selection', appointments: matches });
@@ -647,16 +662,35 @@ export class BookingBridgeService {
       return this.startReschedule(turn);
     }
 
-    const appointment = pickAppointment(turn, answer, state.appointments);
+    const appointment = pickAppointment(turn, answer, state.appointments, 'cancel');
 
     if (appointment) {
-      return this.cancelAppointment(turn, appointment);
+      // A number or a yes answers our question. "Friday works" could mean anything.
+      return answer.kind === 'none'
+        ? this.confirmCancellation(turn, appointment)
+        : this.cancelAppointment(turn, appointment);
     }
 
     return this.leaveSelection(turn, answer, {
-      question: turn.messages.cancellation.pickAppointment,
+      question: cancellationQuestion(turn, state.appointments),
       action: 'cancellation_selection_repeated',
       ownIntent: 'cancellation_request',
+    });
+  }
+
+  /**
+   * Somebody else can take the time a minute later, so a misread message must
+   * never be enough: the customer says yes first.
+   */
+  private async confirmCancellation(
+    turn: Turn,
+    appointment: PendingAppointmentReference,
+  ): Promise<FlowReply> {
+    const appointments = [appointment];
+    await this.saveState(turn, { status: 'cancellation_selection', appointments });
+
+    return reply(cancellationQuestion(turn, appointments), 'cancellation_confirmation_requested', {
+      appointmentId: appointment.appointmentId,
     });
   }
 
@@ -706,7 +740,7 @@ export class BookingBridgeService {
       return this.startFlow(turn);
     }
 
-    return isSideQuestion(turn) || (answer.kind === 'none' && intent === 'other')
+    return isSideQuestion(turn) || !isAboutTheList(turn, answer, selection.ownIntent)
       ? notHandled
       : reply(selection.question, selection.action);
   }
@@ -728,38 +762,15 @@ export class BookingBridgeService {
     };
   }
 
-  /** Falls back to every upcoming appointment when none fits the description. */
-  private async findAppointments(
-    turn: Turn,
-    request: StructuredBookingRequest,
-  ): Promise<{ matches: PendingAppointmentReference[]; isExact: boolean }> {
-    const now = turn.input.occurredAt.getTime();
-    const appointments = await this.repository.listCustomerAppointments({
-      tenantId: turn.input.tenantId,
-      customerIdentifier: turn.input.customerIdentifier,
-      from: new Date(now - APPOINTMENT_LOOKBACK_MS),
-      to: new Date(now + APPOINTMENT_LOOKAHEAD_MS),
-      limit: MAX_LISTED_APPOINTMENTS,
-    });
-    const upcoming = appointments.map((appointment) => ({
-      ...appointment,
-      scheduledAt: appointment.scheduledAt.toISOString(),
-      timezone: turn.timezone,
-    }));
-    const matches = matchingAppointments(upcoming, request);
-
-    return matches.length > 0
-      ? { matches, isExact: true }
-      : { matches: upcoming, isExact: !describesAppointment(request) };
-  }
-
   private extract(
     input: BookingBridgeInput,
     timezone: string,
     language: SupportedLanguage,
     text: string,
+    options: { includeRefused?: boolean } = {},
   ): Promise<StructuredBookingRequest> {
     return this.extractor.extract({
+      ...options,
       text,
       now: input.occurredAt,
       timezone,
@@ -769,16 +780,9 @@ export class BookingBridgeService {
   }
 
   private async saveState(turn: Turn, draft: StateDraft): Promise<void> {
-    const proposedAt = turn.input.occurredAt;
-
     await this.repository.saveConversationBookingState({
       ...conversationKey(turn.input),
-      state: {
-        ...draft,
-        language: turn.language,
-        proposedAt: proposedAt.toISOString(),
-        expiresAt: new Date(proposedAt.getTime() + STATE_TTL_MS).toISOString(),
-      },
+      state: stateFrom(turn, draft),
     });
   }
 

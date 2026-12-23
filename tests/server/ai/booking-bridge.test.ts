@@ -296,11 +296,18 @@ describe('BookingBridgeService', () => {
       booking as unknown as AppointmentBookingService,
     );
 
-    const reply = await service.createBookingReply({
+    const question = await service.createBookingReply({
       ...baseInput(),
       text: 'Vorrei annullare il mio appuntamento',
       intent: 'cancellation_request',
     });
+
+    expect(question.metadata).toMatchObject({
+      bookingBridge: { action: 'cancellation_confirmation_requested' },
+    });
+    expect(booking.cancelCalls).toEqual([]);
+
+    const reply = await service.createBookingReply({ ...baseInput(), text: 'Sì, grazie' });
 
     expect(reply).toMatchObject({
       metadata: {
@@ -335,11 +342,18 @@ describe('BookingBridgeService', () => {
       booking as unknown as AppointmentBookingService,
     );
 
-    const reply = await service.createBookingReply({
+    const question = await service.createBookingReply({
       ...baseInput(),
       text: 'Annulla quello delle 15',
       intent: 'cancellation_request',
     });
+
+    expect(question.metadata).toMatchObject({
+      bookingBridge: { action: 'cancellation_confirmation_requested' },
+    });
+    expect(booking.cancelCalls).toEqual([]);
+
+    const reply = await service.createBookingReply({ ...baseInput(), text: 'Sì, grazie' });
 
     expect(reply.metadata).toMatchObject({
       bookingBridge: {
@@ -373,11 +387,18 @@ describe('BookingBridgeService', () => {
       booking as unknown as AppointmentBookingService,
     );
 
-    const reply = await service.createBookingReply({
+    const question = await service.createBookingReply({
       ...baseInput(),
       text: 'Annulla la visita di Mario',
       intent: 'cancellation_request',
     });
+
+    expect(question.metadata).toMatchObject({
+      bookingBridge: { action: 'cancellation_confirmation_requested' },
+    });
+    expect(booking.cancelCalls).toEqual([]);
+
+    const reply = await service.createBookingReply({ ...baseInput(), text: 'Sì, grazie' });
 
     expect(reply.metadata).toMatchObject({
       bookingBridge: {

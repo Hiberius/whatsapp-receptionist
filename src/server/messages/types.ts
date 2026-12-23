@@ -55,6 +55,9 @@ export type CustomerMessages = {
   cancellation: {
     pickAppointment: string;
     whichAppointment(options: string): string;
+    confirm(appointment: string): string;
+    /** The customer asked not to cancel. */
+    kept: string;
     cancelled(appointment: string): string;
   };
   optedOut: string;

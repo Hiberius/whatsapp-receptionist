@@ -7,6 +7,7 @@ import {
   type SupportedLanguage,
 } from '@/lib/i18n/language';
 import { bookingLanguages } from '@/server/ai/booking-language';
+import { withoutRefusals } from '@/server/ai/booking-language/refusals';
 import {
   addLocalDays,
   type LocalClock,
@@ -58,6 +59,11 @@ export type BookingExtractionInput = {
   language?: SupportedLanguage;
   /** Tenant locale: the last resort for the language, and how to read 5/4. */
   locale?: string;
+  /**
+   * `true` also reads the times the customer refuses. "I can't make Friday,
+   * cancel it" describes the appointment they have, not the one they want.
+   */
+  includeRefused?: boolean;
 };
 
 export interface BookingRequestExtractor {
@@ -84,11 +90,12 @@ export class RuleBasedBookingRequestExtractor implements BookingRequestExtractor
       detectLanguage(input.text) ?? input.language ?? languageFromLocale(input.locale);
     const pack = bookingLanguages[language];
 
-    const dayPart = pack.readDayPart(normalized);
-    const timeMention = pack.readTime(normalized, dayPart);
+    const timing = input.includeRefused ? normalized : withoutRefusals(input.text, language);
+    const dayPart = pack.readDayPart(timing);
+    const timeMention = pack.readTime(timing, dayPart);
     const timePreference = toTimePreference(timeMention, dayPart);
     const { year, month, day } = zonedParts(input.now, timezone);
-    const dateMention = pack.readDate(normalized, {
+    const dateMention = pack.readDate(timing, {
       today: { year, month, day },
       monthFirst: writesMonthFirst(input.locale),
     });
@@ -96,7 +103,7 @@ export class RuleBasedBookingRequestExtractor implements BookingRequestExtractor
     const service = pack.readService(normalized);
     const customerPhone = readPhone(input.text);
     const customerName = pack.readCustomerName(input.text);
-    const urgency = pack.isUrgent(normalized) ? 'urgent' : 'normal';
+    const urgency = pack.isUrgent(timing) ? 'urgent' : 'normal';
     const signals = [
       ...timeSignals(timeMention, dayPart),
       ...(dateMention ? [dateMention.signal] : []),

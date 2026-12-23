@@ -29,7 +29,9 @@ const languageMarkers: Record<SupportedLanguage, ReadonlySet<string>> = {
   en: new Set(
     `the an is are am i'm i'd i'll it's my your you we to for of on at with this that what when where how much many
      can could would will do does have has need want like get please thanks thank hi hello hey yes yep yeah sure sorry
-     and or but not any some more
+     and or but not any some more he she they his her our there there's here was were been had just still about because
+     can't cannot don't doesn't didn't won't isn't aren't haven't i've you're we're
+     help hurts hurt pain breathe tooth teeth
      today tonight tomorrow morning afternoon evening noon midday midnight week weeks day days next after before around
      monday tuesday wednesday thursday friday saturday sunday january february march april may june july august
      september october november december
@@ -49,7 +51,8 @@ const languageMarkers: Record<SupportedLanguage, ReadonlySet<string>> = {
      prenotare prenoto prenotazione appuntamento visita spostare sposta cambiare annullare annulla disdire cancellare
      confermo conferma va bene perfetto prezzo costa costo tariffa listino orari aperti aperto chiusi chiuso
      persona operatore umano segreteria urgente emergenza primo secondo terzo due tre quattro cinque sette otto nove
-     dieci undici dodici`.split(/\s+/),
+     dieci undici dodici non ha hanno sto sta stiamo mio mia miei mie questo questa c'e perche piu molto riesco
+     aiuto dolore dente denti respirare qualcuno`.split(/\s+/),
   ),
 };
 

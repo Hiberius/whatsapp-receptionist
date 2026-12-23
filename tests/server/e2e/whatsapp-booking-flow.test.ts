@@ -153,12 +153,17 @@ describe('WhatsApp backend booking E2E flow', () => {
 
     await webhook.processPayload(textPayload('wamid.cancel.ask', 'annulla appuntamento'), context);
 
+    expect(repository.appointments[0]).toMatchObject({ status: 'confirmed' });
+    expect(lastOutboundText(repository)).toContain('Rispondi sì per confermare');
+
+    await webhook.processPayload(textPayload('wamid.cancel.confirm', 'sì'), context);
+
     expect(repository.appointments[0]).toMatchObject({
       appointmentId: 'appointment_1',
       status: 'cancelled',
     });
     expect(lastOutboundText(repository)).toContain('ho annullato');
-    expect(repository.outboxJobs).toHaveLength(6);
+    expect(repository.outboxJobs).toHaveLength(7);
     expect(repository.messageAnalyses.map((item) => item.intent)).toEqual([
       'booking_request',
       'other',
@@ -166,8 +171,9 @@ describe('WhatsApp backend booking E2E flow', () => {
       'booking_request',
       'other',
       'cancellation_request',
+      'other',
     ]);
-    expect(repository.usageIncrements.filter((item) => item.messagesDelta === 1)).toHaveLength(12);
+    expect(repository.usageIncrements.filter((item) => item.messagesDelta === 1)).toHaveLength(14);
   });
 
   it('books an appointment from a WhatsApp voice transcript', async () => {
@@ -401,12 +407,12 @@ class InMemoryWhatsAppBookingRepository
   async insertInboundMessage(
     input: InsertInboundMessageInput,
   ): Promise<InsertInboundMessageResult> {
-    const duplicate = this.inboundMessages.some(
+    const existing = this.inboundMessages.findIndex(
       (message) => message.tenantId === input.tenantId && message.externalId === input.externalId,
     );
 
-    if (duplicate) {
-      return { messageId: null, created: false };
+    if (existing >= 0) {
+      return { messageId: `inbound_${existing + 1}`, created: false };
     }
 
     this.inboundMessages.push(input);
@@ -460,12 +466,16 @@ class InMemoryWhatsAppBookingRepository
   async insertOutboundMessage(
     input: InsertOutboundMessageInput,
   ): Promise<InsertOutboundMessageResult> {
-    const duplicate = this.outboundMessages.some(
+    const existing = this.outboundMessages.findIndex(
       (message) => message.tenantId === input.tenantId && message.externalId === input.externalId,
     );
 
-    if (duplicate) {
-      return { messageId: null, created: false };
+    if (existing >= 0) {
+      return {
+        messageId: `outbound_${existing + 1}`,
+        created: false,
+        content: this.outboundMessages[existing]?.content ?? '',
+      };
     }
 
     this.outboundMessages.push(input);
@@ -473,6 +483,7 @@ class InMemoryWhatsAppBookingRepository
     return {
       messageId: `outbound_${this.outboundMessages.length}`,
       created: true,
+      content: input.content,
     };
   }
 

@@ -80,6 +80,8 @@ export const italianMessages: CustomerMessages = {
     pickAppointment: 'Quale appuntamento vuoi annullare? Rispondi con il suo numero.',
     whichAppointment: (options) =>
       `Ho trovato più appuntamenti. Quale vuoi annullare?\n\n${options}`,
+    confirm: (appointment) => `Vuoi annullare ${appointment}? Rispondi sì per confermare.`,
+    kept: 'Non ho annullato nulla.',
     cancelled: (appointment) => `Va bene, ho annullato l'appuntamento: ${appointment}.`,
   },
   optedOut:
