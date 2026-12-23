@@ -1,7 +1,7 @@
 /**
  * Takes every picture in the README from the running app: the screenshots, the two
- * animations, the share card and the invitation to work with us. Nothing is drawn by hand, so when the interface
- * changes the pictures change with it.
+ * animations, the share card and the invitation to work with us. Nothing is drawn by
+ * hand, so when the interface changes the pictures change with it.
  *
  *   npm run dev      in one terminal
  *   npm run demo     in another, to put something in it
@@ -112,6 +112,7 @@ async function readBooking(page) {
     messagesAt: [0, 0, 900, 2900, 3700, 6100, 6900].slice(0, messages),
     openAt: 7300,
     length: 11_500,
+    stillAt: 11_000,
   };
 }
 
@@ -162,6 +163,7 @@ async function readHandoff(page) {
     openAt: 2900,
     closeAt: 7000,
     length: 10_800,
+    stillAt: 5000,
   };
 }
 
@@ -189,7 +191,8 @@ async function openStage(browser, { viewport, scale, css }) {
   return page;
 }
 
-async function animate(browser, name, { length, ...scene }) {
+/** `stillAt`: the moment shown to people who asked their computer for less motion. */
+async function animate(browser, name, { length, stillAt, ...scene }) {
   const page = await openStage(browser, { viewport: STAGE, scale: 2, css: STAGE_CSS });
   const moves = await page.evaluate(buildScene, scene);
   await wait(200);
@@ -201,12 +204,15 @@ async function animate(browser, name, { length, ...scene }) {
     pictures.push(await page.screenshot());
   }
 
+  await page.evaluate(goTo, stillAt);
+  const still = await page.screenshot();
+
   const delay = frames.map(({ lasts }) => Math.round(lasts));
   writing.push(
     sharp(pictures, { join: { animated: true } })
       .webp({ ...LOSSLESS, loop: 0, delay })
       .toFile(`${OUTPUT}/${name}.webp`),
-    sharp(pictures.at(-1)).webp(LOSSLESS).toFile(`${OUTPUT}/${name}-still.webp`),
+    sharp(still).webp(LOSSLESS).toFile(`${OUTPUT}/${name}-still.webp`),
   );
 }
 

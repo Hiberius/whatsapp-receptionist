@@ -13,7 +13,7 @@ git clone https://github.com/<you>/whatsapp-receptionist.git
 cd whatsapp-receptionist
 ./scripts/setup.sh
 npx supabase login
-npx supabase link --project-ref <your project>
+npx supabase link --project-ref <your project>   # asks for the database password
 npx supabase db push
 npm run dev
 ```
@@ -27,6 +27,8 @@ npm run verify       # types, linter, unit tests, database tests, row level secu
 npm run build
 npm run test:e2e     # in a browser, on the build you have just made
 ```
+
+The browser tests need Chromium: `npx playwright install chromium`, once.
 
 CI runs the same checks, and also builds the Docker image, looks for secrets and audits the dependencies.
 

@@ -5,7 +5,7 @@ Version 0.3, December 2026.
 ## Works
 
 - Answering text messages in English and Italian, with prices and opening hours from the settings.
-- Booking, moving and canceling an appointment in the chat, on real free times.
+- Booking, moving and canceling an appointment in the chat, on real free times. Nothing is canceled without a yes.
 - Handing over to a person, with an email, and taking the conversation back.
 - Reminders and confirmations through approved templates.
 - Voice notes to text, with a person called in when the recording is unclear.
@@ -18,7 +18,7 @@ Version 0.3, December 2026.
 
 ## How it was checked
 
-810 unit tests, 53 on a real Postgres and 48 in a browser run on every change, together with the types, the linter, a check on row level security, a scan for secrets and an audit of the dependencies. CI also builds the Docker image, starts it and makes the scheduler run a job.
+1,046 unit tests, 61 on a real Postgres and 48 in a browser run on every change, together with the types, the linter, a check on row level security, a scan for secrets and an audit of the dependencies. CI also builds the Docker image, starts it and makes the scheduler run a job.
 
 For this version we ran the whole app against a local database and a stand-in for WhatsApp, and read every screen at three widths. The pictures in the README come from that run.
 
@@ -28,7 +28,7 @@ We did not make live calls to Claude, ElevenLabs, Google, Stripe or 360dialog fo
 
 - **One calendar for each business.** Three dentists with three agendas cannot be described.
 - **Inviting colleagues.** The roles exist in the database, and there is no screen to add a person.
-- **Exports and deletion have no screen.** They are [in the API](API.md#personal-data).
+- **Exports and deletion have no screen.** They are [in the API](API.md#personal-data). Erasing a customer does not reach the events already written to Google Calendar.
 - **Spoken replies.** A voice note is answered in writing.
 - **Other channels.** Instagram, Telegram and web chat are not connected.
 - **Italian electronic invoices.** A client for Fatture in Cloud is written and tested, and nothing calls it.

@@ -141,7 +141,7 @@ These have no screen yet.
 | --- | --- | --- |
 | `GET /api/tenant/export` | manager | everything the business has stored |
 | `POST /api/customers/{phone}/export` | manager | everything about one customer |
-| `DELETE /api/customers/{phone}` | manager | erases one customer, recordings included |
+| `DELETE /api/customers/{phone}` | manager | erases one customer, recordings included. Events already in Google Calendar stay there: delete those by hand |
 | `DELETE /api/tenant/account` | owner | `{"confirmationPhrase": "DELETE PERMANENTLY"}`. Everything is erased after 30 days |
 | `POST /api/tenant/account` | owner | `{"action": "cancel-deletion"}`, within those 30 days |
 

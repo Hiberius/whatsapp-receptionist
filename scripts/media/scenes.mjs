@@ -18,7 +18,7 @@ export const STAGE_CSS = `
   .stage .states > * { grid-area: 1 / 1; }
   .stage .view { position: relative; flex: 1; min-height: 0; overflow: hidden; mask-image: linear-gradient(transparent, #000 18px calc(100% - 18px), transparent); }
   .stage .thread { position: absolute; inset: 0 20px auto; padding: 18px 0; }
-  .stage .message { max-width: 90%; }
+  .stage .message { max-width: 94%; }
   .stage .message-meta span:first-child, .stage .message-meta span:last-child:not(:first-child) { display: none; }
   .stage .side { padding: 0 20px; }
   .stage .day { grid-template-columns: 66px minmax(0, 1fr); gap: 0 14px; padding: 18px 0; }
@@ -79,9 +79,12 @@ export function buildScene(scene) {
   const view = thread.parentElement.clientHeight;
   const messages = [...thread.children];
   const top = thread.getBoundingClientRect().top;
-  const shiftFor = (index) =>
-    Math.min(0, view - (messages[index].getBoundingClientRect().bottom - top) - 18);
-  const shifts = messages.map((_, index) => shiftFor(index));
+  const shiftFor = (element) =>
+    Math.min(0, view - (element.getBoundingClientRect().bottom - top) - 18);
+  const arrivals = messages.map((message, index) => ({
+    at: scene.messagesAt[index],
+    shift: shiftFor(message),
+  }));
 
   messages.forEach((message, index) => {
     const at = scene.messagesAt[index];
@@ -101,6 +104,7 @@ export function buildScene(scene) {
     thread.insertAdjacentHTML('beforeend', scene.bar.html);
     const bar = thread.lastElementChild;
     bar.style.cssText = `position:absolute;left:0;right:0;top:${last.offsetTop}px;margin:0`;
+    arrivals.splice(-1, 0, { at: scene.bar.at, shift: shiftFor(bar) });
     const total = until + 160;
     bar
       .animate(
@@ -123,18 +127,17 @@ export function buildScene(scene) {
   }
   // One animation per shift would override the others, so it is a single one.
   const last = Math.max(...scene.messagesAt) + ENTER.duration;
-  const steps = messages.flatMap((_, index) => {
-    const at = scene.messagesAt[index];
-    const before = shifts[index - 1] ?? shifts[0];
+  const steps = arrivals.flatMap(({ at, shift }, index) => {
+    const before = arrivals[index - 1]?.shift ?? shift;
     return at === 0
       ? []
       : [
           { offset: at / last, transform: `translateY(${before}px)`, easing: ENTER.easing },
-          { offset: (at + ENTER.duration) / last, transform: `translateY(${shifts[index]}px)` },
+          { offset: (at + ENTER.duration) / last, transform: `translateY(${shift}px)` },
         ];
   });
   thread
-    .animate([{ offset: 0, transform: `translateY(${shifts[0]}px)` }, ...steps], {
+    .animate([{ offset: 0, transform: `translateY(${arrivals[0].shift}px)` }, ...steps], {
       duration: last,
       fill: 'both',
     })

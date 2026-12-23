@@ -10,7 +10,7 @@ We went through the whole code with Claude Opus 5.6, ran the app against a real 
 
 ### Upgrading from 0.2
 
-1. Update the database: `npx supabase db push`. The tables can no longer be read from the browser with the public key. If you added a page that does, move that read to the server.
+1. Update the database before the app: `npx supabase db push`. The tables can no longer be read from the browser with the public key. If you added a page that does, move that read to the server.
 2. The two header names have new defaults. Send `x-webhook-secret` from 360dialog instead of `x-ambrogio-webhook-secret`, and `x-job-secret` to the jobs. To keep the old names, set `WHATSAPP_WEBHOOK_HEADER_NAME` and `INTERNAL_JOB_HEADER_NAME`.
 3. Recordings go to a bucket called `whatsapp-media`. To keep the ones you have, set `SUPABASE_MEDIA_BUCKET="ambrogio-media"`.
 4. Set `NEXT_PUBLIC_APP_URL` to the public address: the redirects after signing in use it.
@@ -24,6 +24,8 @@ We went through the whole code with Claude Opus 5.6, ran the app against a real 
 - English, next to Italian. Intents, dates, times, emergencies, STOP and every sentence exist in both, and the assistant answers in the language of the customer.
 - Claude Opus 5.6 for the replies and Haiku 5.5 to sort the messages, by default.
 - Prices, services, opening hours and notes of the business in what the model reads.
+- A check on every amount of money the model writes. If it is not in the settings or the notes, the answer is thrown away and the real prices go out.
+- A question before every cancellation. Only a yes cancels.
 - A new interface, on computers and phones, that starts from who is waiting for a person.
 - Screens for what only had an API: business and reply settings, Google Calendar, editing a note, taking a conversation and handing it back, signing out.
 - `npm run demo`: a made-up dental practice with seven customers, through the real engine.
@@ -44,6 +46,9 @@ We went through the whole code with Claude Opus 5.6, ran the app against a real 
 - The assistant introduced itself in every message, and confirmed every booking twice.
 - Every appointment was saved under the name "WhatsApp customer".
 - Voice notes were always transcribed as Italian, and reminders always written in it.
+- "Not Monday" offered Monday, and "please don't cancel" canceled.
+- The list of warning signs missed most ways of describing an emergency: 62 of the 78 we tried. It now catches all of them, in English and Italian, also when the assistant is switched off. No list is complete, so try it with your customers' words.
+- A second emergency in a conversation already waiting for a person sent no email.
 - Without a Claude key, "I need a check-up" was not a booking and "I was charged twice" did not reach a person.
 
 ### Fixed: installing and signing in
@@ -55,8 +60,20 @@ We went through the whole code with Claude Opus 5.6, ran the app against a real 
 - Signing up created two businesses, and people who had not finished were sent in circles.
 - The script with the example data wrote to columns that do not exist.
 
+### Fixed: lost and repeated messages
+
+- If the server stopped halfway through a message, the retry from WhatsApp was taken for a duplicate and the customer got no answer.
+- Messages and voice notes left in the queue by a worker that died stayed there for good.
+- A reply already sent could leave a second time when saving the result failed.
+- A voice note that could not be read was set aside without telling anybody. It now goes to a person.
+- A reminder could be saved and never sent.
+- The contact form saved the message and notified nobody. It now writes to `OPS_ALERT_EMAIL`.
+
 ### Fixed: data
 
+- Erasing a customer failed when an appointment was linked to a conversation, and the daily cleanup stopped at the same row every night. An erasure is now one transaction, and includes transcriptions and webhook events.
+- Phone numbers typed with a `+` or spaces did not match the conversation or the opt-out.
+- The log of exports kept the full phone number, and an email that could not be sent was written to the log with its text.
 - Recordings were never deleted, and the retention job stopped at the first error.
 - The log of deletions kept the full phone number of the person who had been deleted.
 - Exports stopped at 1,000 rows for each table without saying so, and included stored credentials.

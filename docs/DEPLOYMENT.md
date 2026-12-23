@@ -22,7 +22,7 @@ Create a project, then create the tables:
 
 ```bash
 npx supabase login
-npx supabase link --project-ref <your project>
+npx supabase link --project-ref <your project>   # asks for the database password
 npx supabase db push
 ```
 
@@ -152,6 +152,8 @@ where email = 'you@example.com';
 - Replace the parts in [brackets] in [`src/app/legal/`](../src/app/legal/): who you are and where you are. They are templates, not legal advice.
 - Leave the AI disclosure on. The first reply says that it comes from an assistant.
 - Check that Supabase makes backups on your plan.
+- The home page of your installation presents the software and us, Generation L. If your customers may see it, change [`src/app/page.tsx`](../src/app/page.tsx).
+- Write to it as your customers would in an emergency, and check that a person is called. Missing words go in [`sensitive-signals.ts`](../src/server/ai/sensitive-signals.ts).
 - Know the [rules of WhatsApp](FAQ.md#are-whatsapp-bots-allowed) on bots.
 
 ## When something is wrong

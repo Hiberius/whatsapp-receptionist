@@ -28,7 +28,7 @@
 </picture>
 </p>
 
-<p align="center"><em>Real screens of the app. The dental practice is made up: <code>npm run demo</code> creates it.</em></p>
+<p align="center"><em>Real screens of the app, running without a Claude key. The dental practice is made up: <code>npm run demo</code> creates it.</em></p>
 
 **Want it on your number without installing anything?** We are [Generation L](https://generationl.agency/?utm_source=github&utm_campaign=whatsapp-receptionist), we made it, and we set it up for businesses. [Get a proposal](https://generationl.agency/get-a-proposal?utm_source=github&utm_campaign=whatsapp-receptionist) or write to [christian@generationl.agency](mailto:christian@generationl.agency?subject=WhatsApp%20Receptionist).
 
@@ -36,7 +36,7 @@
 
 The practice closed at six. At 9:04 Sofia asks what teeth whitening costs, then if she can have it on Saturday. At 9:06 she knows the price and has an appointment, and nobody on the team has touched a phone.
 
-This is a front desk on WhatsApp for clinics, salons, studios and anyone else who works by appointment. You run it on your own server, with your own data, under the MIT license.
+This is a WhatsApp AI receptionist and appointment bot for clinics, salons, studios and anyone else who works by appointment. You run it on your own server, with your own data, under the MIT license.
 
 ## What it does
 
@@ -55,9 +55,9 @@ A language model never decides whether 3 pm is free. That part is code, and the 
 </picture>
 </p>
 
-An emergency, a legal threat, a customer who asks for someone: the conversation goes to the top of your screen, your team gets an email, and the customer hears that somebody is coming. From then on the assistant is silent in that chat until you hand it back.
+An emergency, a legal threat, a customer who asks for someone: the conversation goes to the top of your screen, your team gets an email if you have connected an email service, and the customer hears that somebody is coming. From then on the assistant is silent in that chat until you hand it back.
 
-Emergencies are caught by fixed rules, before any AI reads the message.
+A list of warning signs is checked before any AI reads the message, and the model is told to call a person too. No list catches every way of describing an emergency, so try it with the words your customers use.
 
 ### Knows your prices and your house rules
 
@@ -72,7 +72,7 @@ Prices, services and opening hours come from your settings. For everything else,
 
 ### Listens to voice notes, sends reminders, stops when asked
 
-Voice notes are transcribed and answered in writing. Reminders leave 24 hours and one hour before the appointment. A customer who writes STOP gets no more messages.
+With an ElevenLabs key, voice notes are transcribed and answered in writing. Once Meta has approved your templates, reminders leave 24 hours and one hour before the appointment. A customer who writes STOP gets no more messages.
 
 ### Works for one business or for all your clients
 
@@ -122,7 +122,7 @@ cd whatsapp-receptionist
 ./scripts/setup.sh           # asks for your keys, installs the rest
 
 npx supabase login
-npx supabase link --project-ref <your project>
+npx supabase link --project-ref <your project>   # asks for the database password
 npx supabase db push         # creates the tables
 ```
 
@@ -192,7 +192,7 @@ Through the official Business API, yes, and this uses nothing else. Since Januar
 
 ### Can it invent a price?
 
-Prices and opening hours are copied from your settings, and free times are computed. For other questions a model writes the answer from your notes, so read the conversations of the first weeks.
+When the model writes an amount of money that is not in your settings or notes, code throws the answer away and sends your price list instead. Free times are computed, never written by a model. It can still get other things wrong, so read the conversations of the first weeks.
 
 ### Does it work without AI?
 

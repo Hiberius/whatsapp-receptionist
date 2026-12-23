@@ -1,6 +1,6 @@
 # Database
 
-Postgres on Supabase: 22 tables, 12 migrations, row level security on every table. The schema is written by hand in [`supabase/migrations/`](../supabase/migrations/), and there is no ORM.
+Postgres on Supabase: 22 tables, 14 migrations, row level security on every table. The schema is written by hand in [`supabase/migrations/`](../supabase/migrations/), and there is no ORM.
 
 ## Tables
 
@@ -20,7 +20,7 @@ Postgres on Supabase: 22 tables, 12 migrations, row level security on every tabl
 
 ## Who can read what
 
-Only the server. The last migration takes every right on every table away from `anon` and `authenticated`, the two roles a browser can have. Before that, an owner who called the REST API of Supabase directly could change their own plan.
+Only the server. [One migration](../supabase/migrations/202612230002_server_only_tables.sql) takes every right on every table away from `anon` and `authenticated`, the two roles a browser can have. Before that, an owner who called the REST API of Supabase directly could change their own plan.
 
 The server uses the service role, which row level security does not stop. The filter on the business is in the code of each query, and the tests check that it is there.
 
@@ -34,7 +34,9 @@ The app checks before it books. Two customers can still pick the same slot in th
 
 ## Queues
 
-`whatsapp_outbox_jobs` and `whatsapp_voice_jobs` are the queues. `claim_whatsapp_outbox_jobs()` takes a batch with `for update skip locked`, so two workers never take the same row, and gives back jobs left behind by a worker that died. A job is tried five times before it is set aside as `dead_letter`.
+`whatsapp_outbox_jobs` and `whatsapp_voice_jobs` are the queues. `claim_whatsapp_outbox_jobs()` takes a batch with `for update skip locked`, so two workers never take the same row. A job is tried five times before it is set aside as `dead_letter`.
+
+A worker can die halfway. `send_started_at` says whether it had already called WhatsApp: if not, the job is taken again. If so, nobody can know whether the message arrived, and it is set aside with the error `delivery_unknown` rather than sent twice.
 
 ## Searching the notes
 
@@ -65,6 +67,10 @@ A new table needs a `tenant_id`, row level security, a policy, and a line in the
 | A closed account | 30 days, then erased |
 
 The numbers are in [`data-retention.ts`](../src/server/gdpr/data-retention.ts) and in the privacy page. A test fails if the two disagree.
+
+One customer is erased by `erase_customer()`, in a single transaction: conversations, messages, transcriptions, appointments, opt-outs and the webhook events that carry their number. If anything fails nothing has changed, and the request can be made again.
+
+An appointment outlives its conversation: when the conversation goes, the link is cleared and the appointment stays.
 
 The first run on an old installation can delete a lot. Ask for the numbers before you let it:
 

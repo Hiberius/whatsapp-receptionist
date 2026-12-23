@@ -50,11 +50,13 @@ Yes. Without a key it still books, answers about prices and hours, and calls a p
 
 ### Can it invent a price or a free slot?
 
-Prices and opening hours are copied from your settings, and free times are computed by code. For the other questions a model writes the answer from your notes, with the instruction to say so when the answer is not there. A model can still get something wrong, so read the conversations of the first weeks.
+Free times are computed by code. When a model writes the answer, code checks every amount of money in it: if one is not in your settings or notes, the answer is thrown away and the prices from your settings go out instead. For everything else the model has your settings, your notes and the instruction to say so when the answer is not there. It can still get something wrong, so read the conversations of the first weeks.
 
 ### What happens in an emergency?
 
-The assistant does not answer it. A fixed list of signals, in both languages, sends the conversation to a person before any model reads it. The customer is told that someone is coming, and your team gets an email. It is a safety net for a front desk. It is not an emergency service.
+The assistant does not try to help. A list of warning signs, in both languages, sends the conversation to a person before any model reads it. The customer is told to call the emergency number if it is one, and your team gets an email if you have connected an email service. If the list misses it, the model is told to call a person as well.
+
+No list catches every way of describing an emergency. Try it with the words your customers use, and add what is missing in [`sensitive-signals.ts`](../src/server/ai/sensitive-signals.ts). It is a safety net for a front desk. It is not an emergency service.
 
 ### Does it understand voice notes?
 
