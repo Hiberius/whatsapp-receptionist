@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { jsonHandler } from '@/lib/api/json';
 import { AppError } from '@/lib/errors/app-error';
 
-describe('jsonHandler — Retry-After header on 429', () => {
+describe('jsonHandler: Retry-After header on 429', () => {
   it('sets Retry-After header when AppError code=rate_limited carries retryAfter', async () => {
     const response = await jsonHandler(() => {
       throw new AppError('rate_limited', 'Too many requests', {

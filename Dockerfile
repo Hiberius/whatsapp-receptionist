@@ -1,5 +1,5 @@
 # ============================================================
-# whatsapp-receptionist — Multi-stage Dockerfile
+# whatsapp-receptionist: Multi-stage Dockerfile
 # Build: docker build -t whatsapp-receptionist .
 # Run:   docker compose up  (see docker-compose.yml)
 # ============================================================
@@ -92,7 +92,7 @@ EXPOSE 3000
 ENV PORT=3000
 ENV HOSTNAME=0.0.0.0
 
-# Health check — relies on /api/health returning 200
+# Health check: relies on /api/health returning 200
 HEALTHCHECK --interval=30s --timeout=10s --start-period=20s --retries=3 \
   CMD wget -qO- http://127.0.0.1:3000/api/health || exit 1
 

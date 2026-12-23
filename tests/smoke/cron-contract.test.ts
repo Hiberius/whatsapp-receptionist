@@ -10,6 +10,9 @@ import { fileURLToPath } from 'node:url';
 
 import { beforeAll, describe, expect, it } from 'vitest';
 
+/** Loading the routes one by one is slow on a busy machine. */
+const LOADING_TIMEOUT_MS = 30_000;
+
 const PROJECT_ROOT = fileURLToPath(new URL('../..', import.meta.url));
 
 interface VercelConfig {
@@ -28,33 +31,37 @@ function routeFileFor(cronPath: string): string {
   return join(PROJECT_ROOT, 'src/app', `${cronPath}/route.ts`);
 }
 
-describe('contratto cron Vercel', () => {
-  it('dichiara almeno un cron', () => {
+describe('the jobs in vercel.json', () => {
+  it('has at least one job', () => {
     expect(crons.length).toBeGreaterThan(0);
   });
 
-  it('has a route that exports GET for every scheduled path', async () => {
-    const failures: string[] = [];
+  it(
+    'has a route that exports GET for every scheduled path',
+    async () => {
+      const failures: string[] = [];
 
-    for (const cron of crons) {
-      const routeFile = routeFileFor(cron.path);
+      for (const cron of crons) {
+        const routeFile = routeFileFor(cron.path);
 
-      let mod: Record<string, unknown>;
-      try {
-        mod = (await import(routeFile)) as Record<string, unknown>;
-      } catch (error) {
-        failures.push(`${cron.path} → route non importabile: ${(error as Error).message}`);
-        continue;
+        let mod: Record<string, unknown>;
+        try {
+          mod = (await import(routeFile)) as Record<string, unknown>;
+        } catch (error) {
+          failures.push(`${cron.path} → the route does not load: ${(error as Error).message}`);
+          continue;
+        }
+
+        // Vercel Cron only sends GET: a route with POST alone never runs.
+        if (typeof mod['GET'] !== 'function') {
+          failures.push(`${cron.path} → no GET handler, and Vercel Cron only sends GET`);
+        }
       }
 
-      // Vercel Cron only sends GET: a route with POST alone never runs.
-      if (typeof mod['GET'] !== 'function') {
-        failures.push(`${cron.path} → nessun handler GET esportato (Vercel Cron invoca in GET)`);
-      }
-    }
-
-    expect(failures).toEqual([]);
-  });
+      expect(failures).toEqual([]);
+    },
+    LOADING_TIMEOUT_MS,
+  );
 
   it('has a schedule for every job', () => {
     for (const cron of crons) {

@@ -15,7 +15,7 @@ describe('extractJsonObject', () => {
   });
 
   it('strips surrounding whitespace before parsing a clean JSON object', () => {
-    // Arrange — typical "padded" LLM output
+    // Arrange: typical "padded" LLM output
     const input = '   \n\t{"a":1,"b":[1,2,3]}\n  ';
 
     // Act
@@ -26,7 +26,7 @@ describe('extractJsonObject', () => {
   });
 
   it('extracts a JSON object embedded between prose text', () => {
-    // Arrange — LLM frequently wraps output in explanation text
+    // Arrange: LLM frequently wraps output in explanation text
     const input = 'Sure, here is the JSON you requested:\n{"name":"Mario","ok":true}\nLet me know!';
 
     // Act
@@ -37,7 +37,7 @@ describe('extractJsonObject', () => {
   });
 
   it('extracts a JSON object inside a fenced markdown block', () => {
-    // Arrange — Claude/Anthropic style
+    // Arrange: Claude/Anthropic style
     const input = 'Result:\n```json\n{"slot":"morning"}\n```\nDone.';
 
     // Act
@@ -81,15 +81,15 @@ describe('extractJsonObject', () => {
   });
 
   it('throws SyntaxError when the embedded JSON is malformed', () => {
-    // Arrange — looks like JSON but has a trailing comma / unbalanced quote
+    // Arrange: looks like JSON but has a trailing comma / unbalanced quote
     const input = 'Here: {"intent":"booking",}';
 
-    // Act + Assert — JSON.parse throws SyntaxError, which is propagated
+    // Act + Assert: JSON.parse throws SyntaxError, which is propagated
     expect(() => extractJsonObject(input)).toThrowError(SyntaxError);
   });
 
   it('throws when only an opening or closing brace is present', () => {
-    // Arrange — only `{` with no `}` (lastBrace === -1)
+    // Arrange: only `{` with no `}` (lastBrace === -1)
     expect(() => extractJsonObject('partial {')).toThrowError(
       'LLM response did not contain a JSON object',
     );

@@ -65,6 +65,32 @@ describe('WhatsAppWebhookService', () => {
     expect(repository.outboundMessages).toHaveLength(0);
   });
 
+  it('saves the name the customer has on WhatsApp', async () => {
+    const repository = new FakeWhatsAppWebhookRepository();
+    repository.tenants.set('phone_123', {
+      integrationId: 'integration_1',
+      tenantId: 'tenant_1',
+    });
+    const service = new WhatsAppWebhookService(repository);
+
+    await service.processPayload(textPayload('wamid.1', 'Hello', 'Sofia Marin'), context);
+
+    expect(repository.conversations[0]).toMatchObject({ customerName: 'Sofia Marin' });
+  });
+
+  it('does not unsubscribe somebody who asks to stop by', async () => {
+    const repository = new FakeWhatsAppWebhookRepository();
+    repository.tenants.set('phone_123', {
+      integrationId: 'integration_1',
+      tenantId: 'tenant_1',
+    });
+    const service = new WhatsAppWebhookService(repository);
+
+    await service.processPayload(textPayload('wamid.1', 'Can I stop by tomorrow?'), context);
+
+    expect(repository.persistedOptOuts).toHaveLength(0);
+  });
+
   it('records unresolved tenants without throwing to the webhook provider', async () => {
     const repository = new FakeWhatsAppWebhookRepository();
     const service = new WhatsAppWebhookService(repository);
@@ -270,7 +296,7 @@ describe('WhatsAppWebhookService', () => {
   });
 });
 
-function textPayload(messageId: string, body = 'Vorrei prenotare domani') {
+function textPayload(messageId: string, body = 'Vorrei prenotare domani', profileName?: string) {
   return WhatsAppWebhookPayloadSchema.parse({
     object: 'whatsapp_business_account',
     entry: [
@@ -285,6 +311,9 @@ function textPayload(messageId: string, body = 'Vorrei prenotare domani') {
                 display_phone_number: '390212345678',
                 phone_number_id: 'phone_123',
               },
+              ...(profileName
+                ? { contacts: [{ wa_id: '393331112233', profile: { name: profileName } }] }
+                : {}),
               messages: [
                 {
                   from: '393331112233',
@@ -340,6 +369,7 @@ function audioPayload(messageId: string) {
 }
 
 class FakeWhatsAppWebhookRepository implements WhatsAppWebhookRepository {
+  readonly conversations: UpsertConversationInput[] = [];
   replyState: ConversationReplyState = conversationReplyState();
   readonly tenants = new Map<string, TenantResolution>();
   readonly tenantConfigs = new Map<string, TenantMessagingConfig>();
@@ -401,6 +431,8 @@ class FakeWhatsAppWebhookRepository implements WhatsAppWebhookRepository {
   }
 
   async upsertConversation(input: UpsertConversationInput): Promise<UpsertConversationResult> {
+    this.conversations.push(input);
+
     return {
       conversationId: `conversation:${input.tenantId}:${input.customerIdentifier}`,
     };

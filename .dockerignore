@@ -1,7 +1,7 @@
-# whatsapp-receptionist — .dockerignore
+# whatsapp-receptionist: .dockerignore
 # Keeps the build context small and avoids leaking sensitive files.
 
-# Dependencies — reinstalled during build
+# Dependencies: reinstalled during build
 node_modules
 
 # Next.js build artifacts
@@ -10,7 +10,7 @@ out
 build
 dist
 
-# Environment files — NEVER ship secrets into the image
+# Environment files: NEVER ship secrets into the image
 .env
 .env.*
 !.env.example

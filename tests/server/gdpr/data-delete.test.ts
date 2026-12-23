@@ -27,7 +27,7 @@ beforeEach(() => {
   erased = [];
 });
 
-describe('GdprDeleteService — tenant deletion lifecycle', () => {
+describe('GdprDeleteService: tenant deletion lifecycle', () => {
   it('schedules a tenant soft delete with 30 days grace period', async () => {
     const repository = new FakeGdprDeleteRepository();
     repository.tenants.set('tenant_1', { exists: true, deletedAt: null });
@@ -158,7 +158,7 @@ describe('GdprDeleteService — tenant deletion lifecycle', () => {
   });
 });
 
-describe('GdprDeleteService — customer-level deletion', () => {
+describe('GdprDeleteService: customer-level deletion', () => {
   it('deletes a customer immediately and writes an audit log', async () => {
     const repository = new FakeGdprDeleteRepository();
     repository.customerCounts.set('tenant_1:393331112233', {

@@ -53,7 +53,7 @@ describe('signOAuthState / verifyOAuthState', () => {
   });
 
   it('rejects a state when the signature does not match (tampered payload)', () => {
-    // Arrange — sign with one secret and verify with another
+    // Arrange: sign with one secret and verify with another
     const token = signOAuthState(buildState(), stateSecret);
     const tampered = `${token}-extra`;
 
@@ -74,7 +74,7 @@ describe('signOAuthState / verifyOAuthState', () => {
   });
 
   it('throws expired error when the issuedAt is older than the 10-minute window', () => {
-    // Arrange — issued 11 minutes before now
+    // Arrange: issued 11 minutes before now
     const stale = buildState({
       issuedAt: new Date('2026-04-25T09:54:00.000Z').getTime(),
     });
@@ -90,7 +90,7 @@ describe('signOAuthState / verifyOAuthState', () => {
     // Arrange
     const payload = buildState();
 
-    // Act + Assert — empty
+    // Act + Assert: empty
     expect(() => signOAuthState(payload, '')).toThrowError(
       'Google OAuth state secret is not configured',
     );
@@ -101,7 +101,7 @@ describe('signOAuthState / verifyOAuthState', () => {
   });
 
   it('throws bad_request when payload has wrong shape (e.g. invalid role)', async () => {
-    // Arrange — manually craft a token with a structurally valid HMAC but invalid payload
+    // Arrange: manually craft a token with a structurally valid HMAC but invalid payload
     const badPayload = {
       tenantId: 'tenant_1',
       userId: 'user_1',
@@ -127,7 +127,7 @@ describe('signOAuthState / verifyOAuthState', () => {
   });
 
   it('throws bad_request when payload is not valid JSON', async () => {
-    // Arrange — well-formed encoded segment but the decoded content is non-JSON
+    // Arrange: well-formed encoded segment but the decoded content is non-JSON
     const encoded = Buffer.from('not valid json').toString('base64url');
     const { createHmac } = await import('node:crypto');
     const sig = createHmac('sha256', stateSecret).update(encoded).digest('base64url');
