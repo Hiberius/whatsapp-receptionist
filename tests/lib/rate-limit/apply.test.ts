@@ -43,7 +43,7 @@ describe('applyRateLimit', () => {
       await applyRateLimit(policyKey, { kind: 'tenantId', value: 'tenant-X' });
     }
 
-    // Tenant Y deve essere indipendente: la prima richiesta passa.
+    // Another business has its own count.
     const decisionY = await applyRateLimit(policyKey, { kind: 'tenantId', value: 'tenant-Y' });
     expect(decisionY.allowed).toBe(true);
     expect(decisionY.remaining).toBe(limit - 1);
@@ -56,7 +56,7 @@ describe('applyRateLimit', () => {
       await applyRateLimit('onboarding', { kind: 'userId', value: 'user-1' });
     }
 
-    // settingsWrite per lo stesso identifier (tenantId) deve restare libero.
+    // The same business under another policy has its own count.
     const decision = await applyRateLimit('settingsWrite', {
       kind: 'tenantId',
       value: 'user-1',
@@ -73,7 +73,7 @@ describe('applyRateLimit', () => {
       await applyRateLimit(policyKey, { kind: 'tenantId', value: 'shared' });
     }
 
-    // userId='shared' deve essere una bucket diversa.
+    // A user and an IP address with the same value are not the same key.
     const decision = await applyRateLimit(policyKey, { kind: 'userId', value: 'shared' });
     expect(decision.allowed).toBe(true);
   });

@@ -1,6 +1,4 @@
-// Fatto da Claude Code l'8 maggio 2026.
-// Verifica che jsonHandler propaghi `Retry-After` nelle risposte 429
-// quando l'AppError lanciato porta `retryAfter` (RFC 7231 §7.1.3).
+// A 429 carries `Retry-After` when the error knows how long to wait.
 
 import { describe, expect, it } from 'vitest';
 

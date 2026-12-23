@@ -14,7 +14,7 @@ import {
 export type RateLimitDecision = {
   allowed: boolean;
   remaining: number;
-  /** Secondi prima del prossimo tentativo consentito (>=0). */
+  /** Seconds until the next request is allowed, never negative. */
   retryAfter: number;
 };
 

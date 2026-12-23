@@ -5,6 +5,7 @@ import { readJsonBody } from '@/lib/api/body';
 import { jsonHandler } from '@/lib/api/json';
 import { BUSINESS_TYPE_VALUES } from '@/lib/business-types';
 import { applyRateLimit } from '@/lib/rate-limit/apply';
+import { normalizeEmail } from '@/server/auth/magic-link';
 import { createSignUpService } from '@/server/auth/sign-up';
 
 export const runtime = 'nodejs';
@@ -22,6 +23,13 @@ export async function POST(request: NextRequest): Promise<Response> {
     await applyRateLimit('authLogin', { kind: 'ip', value: context.ipAddress });
 
     const parsed = SignUpBodySchema.parse(await readJsonBody(request));
+
+    // This sends an email too, so it shares the count of the sign-in link: many
+    // addresses together cannot fill one person's inbox.
+    await applyRateLimit('authMagicLink', {
+      kind: 'email',
+      value: normalizeEmail(parsed.email) ?? parsed.email,
+    });
 
     return createSignUpService().signUp({
       businessName: parsed.business_name,

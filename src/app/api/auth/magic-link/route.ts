@@ -35,8 +35,7 @@ export async function POST(request: NextRequest): Promise<Response> {
       requestId: context.requestId,
     });
 
-    // Risposta uniforme: anti-enumeration, niente differenze tra
-    // email esistente / inesistente / invalida.
+    // The same answer for a known, an unknown and an invalid address.
     return { sent: true };
   }, request);
 }

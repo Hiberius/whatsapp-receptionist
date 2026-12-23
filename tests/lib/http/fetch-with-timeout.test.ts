@@ -10,9 +10,8 @@ type RecordedCall = {
 };
 
 /**
- * Il fake registra gli argomenti realmente ricevuti: se l'implementazione
- * smettesse di comporre il signal o di propagare metodo/header, le asserzioni
- * su `calls` fallirebbero.
+ * Records what it really receives, so the assertions fail if the wrapper stops
+ * passing on the signal, the method or the headers.
  */
 function createFetchSpy(handler: (call: RecordedCall, attempt: number) => Promise<Response>) {
   const calls: RecordedCall[] = [];
@@ -27,7 +26,7 @@ function createFetchSpy(handler: (call: RecordedCall, attempt: number) => Promis
   return { impl, calls };
 }
 
-/** Non risolve mai: si rifiuta solo quando il signal composto aborta. */
+/** Never resolves. It rejects when the combined signal aborts. */
 function pendingUntilAbort(signal: AbortSignal | undefined): Promise<Response> {
   return new Promise<Response>((_resolve, reject) => {
     if (signal === undefined) {
@@ -125,7 +124,7 @@ describe('fetchWithTimeout', () => {
     expect((error as AppError).message).not.toContain('super-secret');
   });
 
-  it('honours a label instead of the derived target', async () => {
+  it('honors a label instead of the derived target', async () => {
     const spy = createFetchSpy(async (call) => pendingUntilAbort(call.signal));
 
     const error = await fetchWithTimeout(
@@ -152,7 +151,7 @@ describe('fetchWithTimeout', () => {
 
     const error = await pending.catch((caught: unknown) => caught);
 
-    // L'abort volontario non va mascherato da guasto upstream ritentabile.
+    // The caller gave up on purpose: that is not a failure worth retrying.
     expect(error).toBe(reason);
     expect(error).not.toBeInstanceOf(AppError);
 
@@ -178,7 +177,7 @@ describe('fetchWithTimeout', () => {
   });
 
   it('fails immediately when the caller signal is already aborted', async () => {
-    const reason = new Error('già annullata');
+    const reason = new Error('already cancelled');
     const spy = createFetchSpy(async (call) => pendingUntilAbort(call.signal));
 
     const error = await fetchWithTimeout(

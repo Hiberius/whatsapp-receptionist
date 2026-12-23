@@ -5,7 +5,7 @@ import { type NextRequest, NextResponse } from 'next/server';
 
 import { logger } from '@/lib/logging/logger';
 import { requireSession } from '@/lib/auth/session';
-import { getRequestId } from '@/lib/http/request';
+import { getClientIp, getRequestId, getUserAgent } from '@/lib/http/request';
 import { applyRateLimit } from '@/lib/rate-limit/apply';
 import { toAppError } from '@/lib/errors/app-error';
 import { createGdprExportService } from '@/server/gdpr/data-export';
@@ -30,12 +30,12 @@ export async function GET(request: NextRequest): Promise<Response> {
     const payload = await service.exportTenantData({
       session,
       actor: {
-        ipAddress: request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? null,
-        userAgent: request.headers.get('user-agent') ?? null,
+        ipAddress: getClientIp(request.headers),
+        userAgent: getUserAgent(request.headers),
       },
     });
 
-    const filename = `ambrogio-tenant-export-${session.tenantId}-${Date.now()}.json`;
+    const filename = `business-export-${session.tenantId}-${Date.now()}.json`;
     const body = JSON.stringify({ ok: true, data: payload }, null, 2);
     const durationMs = Date.now() - startedAt;
 

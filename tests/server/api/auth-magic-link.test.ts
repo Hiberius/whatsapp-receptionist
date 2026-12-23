@@ -1,5 +1,4 @@
-// Fatto da Claude Code l'8 maggio 2026.
-// Test del route POST /api/auth/magic-link.
+// POST /api/auth/magic-link
 
 import { type NextRequest } from 'next/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -95,7 +94,7 @@ type BuildRequestOptions = {
 function buildRequest({ email, overrideBody }: BuildRequestOptions = {}): NextRequest {
   const body = overrideBody ?? { email: email ?? 'mario@example.it' };
 
-  const request = new Request('https://app.ambrogio.test/api/auth/magic-link', {
+  const request = new Request('https://app.example.test/api/auth/magic-link', {
     method: 'POST',
     headers: {
       'content-type': 'application/json',

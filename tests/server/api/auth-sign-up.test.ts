@@ -18,13 +18,13 @@ const BODY = {
   vertical: 'dental',
 };
 
-async function post(body: unknown): Promise<Response> {
+async function post(body: unknown, address = '203.0.113.50'): Promise<Response> {
   const { POST } = await import('@/app/api/auth/sign-up/route');
 
   return POST(
     new Request('https://app.example.com/api/auth/sign-up', {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.50' },
+      headers: { 'content-type': 'application/json', 'x-forwarded-for': address },
       body: JSON.stringify(body),
     }) as NextRequest,
   );
@@ -71,6 +71,18 @@ describe('POST /api/auth/sign-up', () => {
       expect((await post({ ...BODY, vertical })).status).toBe(200);
     },
   );
+
+  it('does not let many addresses fill one inbox', async () => {
+    const statuses: number[] = [];
+
+    for (let attempt = 1; attempt <= 4; attempt += 1) {
+      const email = attempt % 2 ? BODY.email : BODY.email.toUpperCase();
+      statuses.push((await post({ ...BODY, email }, `203.0.113.${attempt}`)).status);
+    }
+
+    expect(statuses).toEqual([200, 200, 200, 429]);
+    expect(signUp).toHaveBeenCalledTimes(3);
+  });
 
   it('stops after a handful of attempts from the same address', async () => {
     const statuses: number[] = [];
