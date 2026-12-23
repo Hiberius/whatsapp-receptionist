@@ -252,11 +252,6 @@ export function isConflict(error: unknown): boolean {
   return error instanceof AppError && error.code === 'conflict';
 }
 
-/** Already canceled, by an earlier attempt at this message or by the staff. */
-export function isNoLongerConfirmed(error: unknown): boolean {
-  return error instanceof AppError && error.code === 'bad_request';
-}
-
 /** What goes into the message metadata: no name and no phone number. */
 export function describeRequest(request: StructuredBookingRequest): Record<string, unknown> {
   const { customerName: _name, customerPhone: _phone, ...rest } = storeBookingRequest(request);

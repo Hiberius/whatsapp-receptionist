@@ -45,7 +45,6 @@ import {
   extractRequest,
   isAboutTheList,
   isConflict,
-  isNoLongerConfirmed,
   isSideQuestion,
   notHandled,
   pickAppointment,
@@ -719,21 +718,13 @@ export class BookingBridgeService {
     appointment: PendingAppointmentReference,
   ): Promise<FlowReply> {
     const { input, messages } = turn;
-
-    try {
-      await this.bookingService.cancelAppointment({
-        tenantId: input.tenantId,
-        appointmentId: appointment.appointmentId,
-        requireCalendarSync: false,
-        sendCancellation: false,
-        now: input.occurredAt,
-      });
-    } catch (error) {
-      if (!isNoLongerConfirmed(error)) {
-        throw error;
-      }
-    }
-
+    await this.bookingService.cancelAppointment({
+      tenantId: input.tenantId,
+      appointmentId: appointment.appointmentId,
+      requireCalendarSync: false,
+      sendCancellation: false,
+      now: input.occurredAt,
+    });
     clearState(turn);
 
     return reply(

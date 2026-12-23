@@ -72,6 +72,7 @@ We went through the whole code with Claude Opus 5.6, ran the app against a real 
 
 ### Fixed: data
 
+- An appointment could not be moved or canceled after its service had been switched off.
 - Erasing a customer failed when an appointment was linked to a conversation, and the daily cleanup stopped at the same row every night. An erasure is now one transaction, and includes transcriptions and webhook events.
 - Phone numbers typed with a `+` or spaces did not match the conversation or the opt-out.
 - The logs of exports and of revoked opt-outs kept the full phone number, messages for a number of no business were kept, and an email that could not be sent was written to the log with its text.

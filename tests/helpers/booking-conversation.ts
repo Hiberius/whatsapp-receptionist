@@ -36,6 +36,7 @@ export class BookingConversation {
   private lastText = '';
   private messageCount = 0;
   private readonly answers = new Map<string, BookingBridgeReply>();
+  private readonly canceled = new Set<string>();
   private readonly bridge: BookingBridgeService;
   private readonly classifier = new RuleBasedIntentClassifier();
 
@@ -183,7 +184,11 @@ export class BookingConversation {
         };
       },
       cancelAppointment: async (input: { appointmentId: string; sendCancellation?: boolean }) => {
-        this.appointments.splice(this.indexOf(input.appointmentId), 1);
+        // As the real one: canceling twice is not an error.
+        if (!this.canceled.has(input.appointmentId)) {
+          this.appointments.splice(this.indexOf(input.appointmentId), 1);
+          this.canceled.add(input.appointmentId);
+        }
 
         return {
           appointmentId: input.appointmentId,

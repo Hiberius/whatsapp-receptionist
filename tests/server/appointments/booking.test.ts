@@ -276,6 +276,39 @@ describe('AppointmentBookingService', () => {
     expect(notifications.calls[0]).toMatchObject({
       kind: 'cancellation',
     });
+
+    // The same request again: nothing left to do, and nobody hears about it twice.
+    const again = await service.cancelAppointment({
+      tenantId: 'tenant_1',
+      appointmentId: 'appointment_1',
+      now,
+    });
+    expect(again).toMatchObject({ status: 'cancelled', notificationQueued: false });
+    expect(calendar.cancelledEvents).toHaveLength(1);
+    expect(repository.cancelUpdates).toHaveLength(1);
+  });
+
+  it('moves and cancels an appointment for a service that is no longer offered', async () => {
+    const repository = new FakeBookingRepository();
+    repository.appointments.set('appointment_1', appointmentForChange());
+    repository.context.service.active = false;
+    const service = new AppointmentBookingService(
+      repository,
+      new FakeCalendarProvider(),
+      new FakeNotificationEnqueuer(),
+    );
+
+    const appointment = { tenantId: 'tenant_1', appointmentId: 'appointment_1', now };
+
+    await expect(
+      service.rescheduleAppointment({
+        ...appointment,
+        scheduledAt: new Date('2026-04-27T10:00:00.000Z'),
+      }),
+    ).resolves.toMatchObject({ scheduledAt: '2026-04-27T10:00:00.000Z' });
+    await service.cancelAppointment(appointment);
+
+    expect(repository.appointments.get('appointment_1')?.status).toBe('cancelled');
   });
 });
 
