@@ -13,12 +13,12 @@
  */
 import type { AuthSession } from '@/lib/auth/session';
 import { AppError } from '@/lib/errors/app-error';
+import { maskPhoneNumber } from '@/lib/phone';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import { inBatches, readAll } from '@/lib/supabase/read-all';
 import {
   type AuditLogInput,
   type GdprActor,
-  maskCustomerPhone,
   normalizeCustomerPhone,
 } from '@/server/gdpr/data-export';
 import { createTenantMediaStorage, type MediaEraser } from '@/server/storage/media-storage';
@@ -263,7 +263,7 @@ export class GdprDeleteService {
       ipAddress: input.actor?.ipAddress ?? null,
       userAgent: input.actor?.userAgent ?? null,
       metadata: {
-        customerMasked: maskCustomerPhone(customerPhone),
+        customerMasked: maskPhoneNumber(customerPhone),
         recordings: voiceMessages.length,
         deleted,
         breakdown,

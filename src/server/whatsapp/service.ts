@@ -104,24 +104,22 @@ export class WhatsAppWebhookService {
     event: WhatsAppWebhookEvent,
     context: ProcessWhatsAppWebhookContext,
   ): Promise<'processed' | 'duplicate' | 'unresolved' | 'failed'> {
+    const tenant = await this.repository.resolveTenantByPhoneNumberId(event.phoneNumberId);
     const recorded = await this.repository.recordWebhookEvent({
-      tenantId: null,
+      tenantId: tenant?.tenantId ?? null,
       provider: event.provider,
       eventType: event.kind,
       externalId: event.externalId,
       idempotencyKey: event.idempotencyKey,
-      payload: event.payload,
+      // Without a business nobody could ever ask us to erase it: it is not kept.
+      payload: tenant ? event.payload : {},
     });
 
     if (recorded.duplicate || !recorded.eventId) {
       return 'duplicate';
     }
 
-    let tenantId: string | null = null;
-
     try {
-      const tenant = await this.repository.resolveTenantByPhoneNumberId(event.phoneNumberId);
-
       if (!tenant) {
         await this.repository.markWebhookEventFailed(recorded.eventId, {
           code: 'tenant_not_found',
@@ -140,7 +138,7 @@ export class WhatsAppWebhookService {
         return 'unresolved';
       }
 
-      tenantId = tenant.tenantId;
+      const { tenantId } = tenant;
 
       if (event.kind === 'message') {
         await this.processInboundMessage(event, tenantId);
@@ -163,7 +161,7 @@ export class WhatsAppWebhookService {
           code: appError.code,
           message: appError.message,
         },
-        tenantId ?? undefined,
+        tenant?.tenantId,
       );
 
       logger.error(

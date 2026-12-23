@@ -122,7 +122,17 @@ export interface EscalationRepository {
     tenantId: string;
     conversationId: string;
     escalatedAt: Date;
+    /** The email about it leaves right after. */
+    isEmergency: boolean;
   }): Promise<boolean>;
+  /** `true` once for each emergency: when the last email left before `lastBefore`, or never. */
+  claimEmergencyAlert(input: {
+    tenantId: string;
+    conversationId: string;
+    now: Date;
+    lastBefore: Date;
+  }): Promise<boolean>;
+  releaseEmergencyAlert(input: { tenantId: string; conversationId: string }): Promise<void>;
   getTenantEscalationContact(tenantId: string): Promise<EscalationTenantContact>;
 }
 
@@ -189,6 +199,12 @@ const EMAIL_SUBJECT_MAX_LENGTH = 200;
 const EMAIL_MESSAGE_MAX_LENGTH = 2000;
 const PAUSED_NOTE =
   'The AI stays silent in this conversation until you set it back to active in the dashboard.';
+const EMERGENCY_EMAIL_PAUSE_MS = 15 * 60_000;
+
+function isEmergency({ reason }: Pick<EscalateConversationInput, 'reason'>): boolean {
+  return reason === 'sensitive_handoff';
+}
+
 const noEmail: EscalationNotificationOutcome = {
   recipientConfigured: false,
   attempted: false,
@@ -228,12 +244,7 @@ export class EscalationService implements ConversationEscalator {
         escalated: false,
         alreadyEscalated: true,
         customerNotified: false,
-        // Somebody may have asked for a call two days ago. If they write about an
-        // emergency now, the first email is not enough.
-        email:
-          input.reason === 'sensitive_handoff'
-            ? await this.notifyOperator(input, conversation, { customerNotified: false })
-            : noEmail,
+        email: await this.alertAgain(input, conversation),
       };
     }
 
@@ -245,6 +256,7 @@ export class EscalationService implements ConversationEscalator {
       tenantId: input.tenantId,
       conversationId: input.conversationId,
       escalatedAt,
+      isEmergency: isEmergency(input),
     });
 
     if (!transitioned) {
@@ -280,6 +292,30 @@ export class EscalationService implements ConversationEscalator {
       customerNotified,
       email,
     };
+  }
+
+  /**
+   * Somebody may have asked for a call two days ago. If they write about an
+   * emergency now, the first email is not enough. Ten messages about the same
+   * emergency are still one emergency: they must not bury the next customer's.
+   */
+  private async alertAgain(
+    input: EscalateConversationInput,
+    conversation: EscalationConversationSnapshot,
+  ): Promise<EscalationNotificationOutcome> {
+    if (!isEmergency(input)) {
+      return noEmail;
+    }
+
+    const now = this.deps.now();
+    const isDue = await this.deps.repository.claimEmergencyAlert({
+      tenantId: input.tenantId,
+      conversationId: input.conversationId,
+      now,
+      lastBefore: new Date(now.getTime() - EMERGENCY_EMAIL_PAUSE_MS),
+    });
+
+    return isDue ? this.notifyOperator(input, conversation, { customerNotified: false }) : noEmail;
   }
 
   private async notifyCustomer(
@@ -380,11 +416,30 @@ export class EscalationService implements ConversationEscalator {
 
     const result = await sendEmailQuietly(message, this.deps.emailSender, this.deps.log);
 
+    if (!result.delivered && isEmergency(input)) {
+      await this.allowNextAlert(input);
+    }
+
     return {
       recipientConfigured: true,
       attempted: true,
       delivered: result.delivered,
     };
+  }
+
+  /** The email did not leave, so the next message must try again at once. */
+  private async allowNextAlert(input: EscalateConversationInput): Promise<void> {
+    try {
+      await this.deps.repository.releaseEmergencyAlert({
+        tenantId: input.tenantId,
+        conversationId: input.conversationId,
+      });
+    } catch (error) {
+      this.deps.log.error(
+        { err: error, tenantId: input.tenantId, conversationId: input.conversationId },
+        'Failed to release the emergency alert, escalation kept',
+      );
+    }
   }
 
   private async loadContactSafely(tenantId: string): Promise<EscalationTenantContact | null> {
@@ -534,12 +589,14 @@ export class SupabaseEscalationRepository implements EscalationRepository {
     tenantId: string;
     conversationId: string;
     escalatedAt: Date;
+    isEmergency: boolean;
   }): Promise<boolean> {
     const { data, error } = await this.supabase
       .from('conversations')
       .update({
         status: 'escalated',
         updated_at: input.escalatedAt.toISOString(),
+        ...(input.isEmergency ? { emergency_alerted_at: input.escalatedAt.toISOString() } : {}),
       })
       .eq('tenant_id', input.tenantId)
       .eq('id', input.conversationId)
@@ -552,6 +609,40 @@ export class SupabaseEscalationRepository implements EscalationRepository {
     }
 
     return Boolean(data?.id);
+  }
+
+  async claimEmergencyAlert(input: {
+    tenantId: string;
+    conversationId: string;
+    now: Date;
+    lastBefore: Date;
+  }): Promise<boolean> {
+    const { data, error } = await this.supabase
+      .from('conversations')
+      .update({ emergency_alerted_at: input.now.toISOString() })
+      .eq('tenant_id', input.tenantId)
+      .eq('id', input.conversationId)
+      .or(`emergency_alerted_at.is.null,emergency_alerted_at.lte.${input.lastBefore.toISOString()}`)
+      .select('id')
+      .maybeSingle();
+
+    if (error) {
+      throw toRepositoryError('Failed to claim emergency alert', error);
+    }
+
+    return Boolean(data?.id);
+  }
+
+  async releaseEmergencyAlert(input: { tenantId: string; conversationId: string }): Promise<void> {
+    const { error } = await this.supabase
+      .from('conversations')
+      .update({ emergency_alerted_at: null })
+      .eq('tenant_id', input.tenantId)
+      .eq('id', input.conversationId);
+
+    if (error) {
+      throw toRepositoryError('Failed to release emergency alert', error);
+    }
   }
 
   async getTenantEscalationContact(tenantId: string): Promise<EscalationTenantContact> {

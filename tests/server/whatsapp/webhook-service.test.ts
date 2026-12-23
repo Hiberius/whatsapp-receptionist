@@ -101,6 +101,19 @@ describe('WhatsAppWebhookService', () => {
     expect(result.unresolvedTenantEvents).toBe(1);
     expect(result.failedEvents).toBe(0);
     expect(repository.failedEvents[0]?.error.code).toBe('tenant_not_found');
+    // Nobody could ever ask us to erase it, so what the person wrote is not kept.
+    expect(repository.recordedEvents).toMatchObject([{ tenantId: null, payload: {} }]);
+  });
+
+  it('files an event under its business from the start', async () => {
+    const repository = new FakeWhatsAppWebhookRepository();
+    repository.tenants.set('phone_123', { integrationId: 'integration_1', tenantId: 'tenant_1' });
+
+    await new WhatsAppWebhookService(repository).processPayload(textPayload('wamid.3'), context);
+
+    expect(repository.recordedEvents).toMatchObject([
+      { tenantId: 'tenant_1', payload: { from: '393331112233' } },
+    ]);
   });
 
   it('rejects payloads without messages or statuses', async () => {
@@ -442,8 +455,11 @@ class FakeWhatsAppWebhookRepository implements WhatsAppWebhookRepository {
     tenantId?: string;
   }> = [];
   failNextMessageInsert = false;
+  readonly recordedEvents: RecordWebhookEventInput[] = [];
 
   async recordWebhookEvent(input: RecordWebhookEventInput): Promise<RecordWebhookEventResult> {
+    this.recordedEvents.push(input);
+
     if (this.webhookKeys.has(input.idempotencyKey)) {
       return { eventId: null, duplicate: true };
     }

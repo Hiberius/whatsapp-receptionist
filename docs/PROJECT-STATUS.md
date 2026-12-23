@@ -18,7 +18,7 @@ Version 0.3, December 2026.
 
 ## How it was checked
 
-1,046 unit tests, 61 on a real Postgres and 48 in a browser run on every change, together with the types, the linter, a check on row level security, a scan for secrets and an audit of the dependencies. CI also builds the Docker image, starts it and makes the scheduler run a job.
+1,056 unit tests, 62 on a real Postgres and 48 in a browser run on every change, together with the types, the linter, a check on row level security, a scan for secrets and an audit of the dependencies. CI also builds the Docker image, starts it and makes the scheduler run a job.
 
 For this version we ran the whole app against a local database and a stand-in for WhatsApp, and read every screen at three widths. The pictures in the README come from that run.
 

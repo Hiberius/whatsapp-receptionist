@@ -52,7 +52,12 @@ describe('EscalationService', () => {
     });
     expect(world.repository.conversations.get('tenant_1:conversation_1')?.status).toBe('escalated');
     expect(world.repository.markCalls).toEqual([
-      { tenantId: 'tenant_1', conversationId: 'conversation_1', escalatedAt },
+      {
+        tenantId: 'tenant_1',
+        conversationId: 'conversation_1',
+        escalatedAt,
+        isEmergency: true,
+      },
     ]);
 
     const email = world.emailSender.sent[0];
@@ -189,6 +194,43 @@ describe('EscalationService', () => {
 
     expect(world.emailSender.sent).toHaveLength(1);
     expect(world.emailSender.sent[0]?.text).toContain('I cannot breathe');
+  });
+
+  describe('many messages about one emergency', () => {
+    const emergency = {
+      tenantId: 'tenant_1',
+      conversationId: 'conversation_1',
+      customerIdentifier: '393331112233',
+      inboundExternalId: 'message:wamid.2',
+      messageText: 'I cannot breathe',
+      occurredAt,
+      reason: 'sensitive_handoff',
+      aiReplied: false,
+    } as const;
+
+    it('sends one email, and another when it goes on after fifteen minutes', async () => {
+      const world = createWorld();
+
+      for (let count = 0; count < 5; count += 1) {
+        await world.service.escalate(emergency);
+      }
+      expect(world.emailSender.sent).toHaveLength(1);
+
+      world.clock.now = new Date(escalatedAt.getTime() + 15 * 60_000);
+      await world.service.escalate(emergency);
+      expect(world.emailSender.sent).toHaveLength(2);
+    });
+
+    it('tries again with the next message when the email did not leave', async () => {
+      const world = createWorld();
+      world.emailSender.failWith = new Error('provider down');
+      await world.service.escalate(emergency);
+
+      world.emailSender.failWith = null;
+      await world.service.escalate(emergency);
+
+      expect(world.emailSender.sent).toHaveLength(1);
+    });
   });
 
   it('reports already escalated when a concurrent writer wins the status transition', async () => {
@@ -462,16 +504,17 @@ function createWorld(conversationOverrides: Partial<EscalationConversationSnapsh
   const emailSender = new FakeEmailSender();
   const notifier = new FakeCustomerNotifier();
   const log = new FakeLogger();
+  const clock = { now: escalatedAt };
   const service = new EscalationService({
     repository,
     emailSender,
     customerNotifier: notifier,
     log,
     appUrl: 'https://app.example.test/',
-    now: () => escalatedAt,
+    now: () => clock.now,
   });
 
-  return { repository, emailSender, notifier, log, service };
+  return { repository, emailSender, notifier, log, clock, service };
 }
 
 class FakeEscalationRepository implements EscalationRepository {
@@ -480,7 +523,9 @@ class FakeEscalationRepository implements EscalationRepository {
     tenantId: string;
     conversationId: string;
     escalatedAt: Date;
+    isEmergency: boolean;
   }> = [];
+  private lastAlertAt: Date | null = null;
   contact: EscalationTenantContact = {
     studioName: 'Studio Rossi',
     escalationEmail: 'reception@studio.example',
@@ -517,6 +562,7 @@ class FakeEscalationRepository implements EscalationRepository {
     tenantId: string;
     conversationId: string;
     escalatedAt: Date;
+    isEmergency: boolean;
   }): Promise<boolean> {
     this.markCalls.push(input);
 
@@ -532,8 +578,23 @@ class FakeEscalationRepository implements EscalationRepository {
     }
 
     this.conversations.set(key, { ...current, status: 'escalated' });
+    this.lastAlertAt = input.isEmergency ? input.escalatedAt : this.lastAlertAt;
 
     return true;
+  }
+
+  async claimEmergencyAlert(input: { now: Date; lastBefore: Date }): Promise<boolean> {
+    if (this.lastAlertAt && this.lastAlertAt > input.lastBefore) {
+      return false;
+    }
+
+    this.lastAlertAt = input.now;
+
+    return true;
+  }
+
+  async releaseEmergencyAlert(): Promise<void> {
+    this.lastAlertAt = null;
   }
 
   async getTenantEscalationContact(tenantId: string): Promise<EscalationTenantContact> {

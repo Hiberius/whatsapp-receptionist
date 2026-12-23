@@ -82,6 +82,21 @@ describe('personal data that has to go', () => {
     expect(await countAll()).toEqual(before);
   });
 
+  it('takes the number out of the log, and keeps the log', async () => {
+    await db.query(
+      `insert into public.audit_log (tenant_id, action, resource_type, metadata)
+       values ($1, 'whatsapp.opt_out.revoked', 'opt_out', $2)`,
+      [ids.tenantA, { customerIdentifier: phone, revoked: true }],
+    );
+
+    await db.query('select * from public.erase_customer($1, $2)', [ids.tenantA, phone]);
+
+    const { rows } = await db.query(
+      `select metadata from public.audit_log where action = 'whatsapp.opt_out.revoked'`,
+    );
+    expect(rows).toEqual([{ metadata: { customerIdentifier: '***0177', revoked: true } }]);
+  });
+
   it('refuses a number too short to be one', async () => {
     await expect(
       db.query('select * from public.erase_customer($1, $2)', [ids.tenantA, '12']),

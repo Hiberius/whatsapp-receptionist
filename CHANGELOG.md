@@ -48,7 +48,7 @@ We went through the whole code with Claude Opus 5.6, ran the app against a real 
 - Voice notes were always transcribed as Italian, and reminders always written in it.
 - "Not Monday" offered Monday, and "please don't cancel" canceled.
 - The list of warning signs missed most ways of describing an emergency: 62 of the 78 we tried. It now catches all of them, in English and Italian, also when the assistant is switched off. No list is complete, so try it with your customers' words.
-- A second emergency in a conversation already waiting for a person sent no email.
+- A second emergency in a conversation already waiting for a person sent no email. It now sends one, every 15 minutes at most.
 - Without a Claude key, "I need a check-up" was not a booking and "I was charged twice" did not reach a person.
 
 ### Fixed: installing and signing in
@@ -63,6 +63,7 @@ We went through the whole code with Claude Opus 5.6, ran the app against a real 
 ### Fixed: lost and repeated messages
 
 - If the server stopped halfway through a message, the retry from WhatsApp was taken for a duplicate and the customer got no answer.
+- When the answer to "1" or "yes" got lost, the retry could say that the time was taken, or cancel another appointment. The same message now gets the same answer and changes nothing.
 - Messages and voice notes left in the queue by a worker that died stayed there for good.
 - A reply already sent could leave a second time when saving the result failed.
 - A voice note that could not be read was set aside without telling anybody. It now goes to a person.
@@ -73,7 +74,7 @@ We went through the whole code with Claude Opus 5.6, ran the app against a real 
 
 - Erasing a customer failed when an appointment was linked to a conversation, and the daily cleanup stopped at the same row every night. An erasure is now one transaction, and includes transcriptions and webhook events.
 - Phone numbers typed with a `+` or spaces did not match the conversation or the opt-out.
-- The log of exports kept the full phone number, and an email that could not be sent was written to the log with its text.
+- The logs of exports and of revoked opt-outs kept the full phone number, messages for a number of no business were kept, and an email that could not be sent was written to the log with its text.
 - Recordings were never deleted, and the retention job stopped at the first error.
 - The log of deletions kept the full phone number of the person who had been deleted.
 - Exports stopped at 1,000 rows for each table without saying so, and included stored credentials.

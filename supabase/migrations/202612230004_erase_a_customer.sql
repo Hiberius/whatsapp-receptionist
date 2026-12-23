@@ -84,6 +84,16 @@ begin
     and conversation.id = any (v_conversations);
   get diagnostics v_deleted_conversations = row_count;
 
+  -- The log stays, because it says who did what. The number does not.
+  update public.audit_log entry
+  set metadata = replace(
+    entry.metadata::text,
+    '"' || v_customer || '"',
+    '"***' || right(v_customer, 4) || '"'
+  )::jsonb
+  where entry.tenant_id = p_tenant_id
+    and strpos(entry.metadata::text, '"' || v_customer || '"') > 0;
+
   delete from public.opt_outs opt_out
   where opt_out.tenant_id = p_tenant_id
     and opt_out.customer_identifier = v_customer;
@@ -97,8 +107,20 @@ $$;
 revoke execute on function public.erase_customer(uuid, text) from public, anon, authenticated;
 grant execute on function public.erase_customer(uuid, text) to service_role;
 
--- 4. The record of an export kept the whole number, also after an erasure.
+-- 4. The log of exports and of revoked opt-outs kept the whole number, also
+--    after an erasure.
 update public.audit_log
-set metadata = (metadata - 'customerPhone')
-  || jsonb_build_object('customerMasked', '***' || right(metadata ->> 'customerPhone', 4))
-where metadata ? 'customerPhone';
+set metadata = (metadata - 'customerPhone' - 'customerIdentifier')
+  || jsonb_build_object(
+    'customerMasked',
+    '***' || right(coalesce(metadata ->> 'customerPhone', metadata ->> 'customerIdentifier'), 4)
+  )
+where metadata ?| array['customerPhone', 'customerIdentifier'];
+
+-- 5. Events for a number that belongs to no business. No customer of ours can
+--    ask to erase them, so what they say is not kept.
+update public.webhook_events
+set payload = '{}'
+where tenant_id is null
+  and provider = 'whatsapp_360dialog'
+  and payload <> '{}';

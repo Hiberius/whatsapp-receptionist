@@ -4,6 +4,7 @@
  */
 import type { AuthSession } from '@/lib/auth/session';
 import { AppError } from '@/lib/errors/app-error';
+import { maskPhoneNumber } from '@/lib/phone';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import { readAll } from '@/lib/supabase/read-all';
 
@@ -212,7 +213,7 @@ export class GdprExportService {
       userAgent: input.actor?.userAgent ?? null,
       metadata: {
         // The log outlives the customer's data: it must not keep the number.
-        customerMasked: maskCustomerPhone(customerPhone),
+        customerMasked: maskPhoneNumber(customerPhone),
         totalRows,
         conversations: conversations.length,
         messages: messages.length,
@@ -346,11 +347,6 @@ export function normalizeCustomerPhone(value: string): string {
   }
 
   return normalized;
-}
-
-/** Enough to answer "was I in there?", without keeping the number. */
-export function maskCustomerPhone(customerPhone: string): string {
-  return `***${customerPhone.slice(-4)}`;
 }
 
 function assertGdprAdmin(

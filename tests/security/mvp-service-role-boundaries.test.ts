@@ -138,6 +138,18 @@ const contracts: BoundaryContract[] = [
     requiredGuards: [".eq('tenant_id', input.tenantId)", ".eq('id', input.conversationId)"],
   },
   {
+    file: 'src/server/conversations/escalation.ts',
+    className: 'SupabaseEscalationRepository',
+    methodName: 'claimEmergencyAlert',
+    requiredGuards: [".eq('tenant_id', input.tenantId)", ".eq('id', input.conversationId)"],
+  },
+  {
+    file: 'src/server/conversations/escalation.ts',
+    className: 'SupabaseEscalationRepository',
+    methodName: 'releaseEmergencyAlert',
+    requiredGuards: [".eq('tenant_id', input.tenantId)", ".eq('id', input.conversationId)"],
+  },
+  {
     file: 'src/server/integrations/google-calendar-oauth.ts',
     className: 'SupabaseGoogleCalendarOAuthRepository',
     methodName: 'getGoogleCalendarIntegration',

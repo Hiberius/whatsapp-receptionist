@@ -1,3 +1,8 @@
+/** Enough to answer "was I in there?", for logs that outlive the customer's data. */
+export function maskPhoneNumber(phoneNumber: string): string {
+  return `***${phoneNumber.slice(-4)}`;
+}
+
 const PHONE_NUMBER = /^\+?[\d\s().-]{8,}$/;
 
 /**

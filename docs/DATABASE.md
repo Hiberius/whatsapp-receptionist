@@ -1,6 +1,6 @@
 # Database
 
-Postgres on Supabase: 22 tables, 14 migrations, row level security on every table. The schema is written by hand in [`supabase/migrations/`](../supabase/migrations/), and there is no ORM.
+Postgres on Supabase: 22 tables, 15 migrations, row level security on every table. The schema is written by hand in [`supabase/migrations/`](../supabase/migrations/), and there is no ORM.
 
 ## Tables
 
@@ -68,7 +68,7 @@ A new table needs a `tenant_id`, row level security, a policy, and a line in the
 
 The numbers are in [`data-retention.ts`](../src/server/gdpr/data-retention.ts) and in the privacy page. A test fails if the two disagree.
 
-One customer is erased by `erase_customer()`, in a single transaction: conversations, messages, transcriptions, appointments, opt-outs and the webhook events that carry their number. If anything fails nothing has changed, and the request can be made again.
+One customer is erased by `erase_customer()`, in a single transaction: conversations, messages, transcriptions, appointments, opt-outs and the webhook events that carry their number. The log of who did what stays, without the number. If anything fails nothing has changed, and the request can be made again.
 
 An appointment outlives its conversation: when the conversation goes, the link is cleared and the appointment stays.
 
