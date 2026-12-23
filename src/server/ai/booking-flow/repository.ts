@@ -1,17 +1,21 @@
 import { AppError } from '@/lib/errors/app-error';
 import { DEFAULT_TIMEZONE } from '@/lib/i18n/language';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
+import { parseAnsweredMessages, withAnswer } from '@/server/ai/booking-flow/memory';
 import {
   parseConversationBookingState,
   type ConversationBookingState,
 } from '@/server/ai/booking-flow/state';
 import type {
+  AnsweredMessage,
+  BookingBridgeReply,
   BookingBridgeRepository,
   BookingServiceOption,
   CustomerAppointmentForBridge,
 } from '@/server/ai/booking-flow/types';
 
 const BOOKING_STATE_KEY = 'bookingState';
+const ANSWERED_KEY = 'bookingAnswers';
 const MAX_APPOINTMENTS = 10;
 
 type ConversationKey = { tenantId: string; conversationId: string };
@@ -109,18 +113,29 @@ export class SupabaseBookingBridgeRepository implements BookingBridgeRepository 
     return parseConversationBookingState(metadata[BOOKING_STATE_KEY]);
   }
 
-  async saveConversationBookingState(
-    input: ConversationKey & { state: ConversationBookingState },
-  ): Promise<void> {
+  async getEarlierReply(
+    input: ConversationKey & { messageId: string },
+  ): Promise<BookingBridgeReply | null> {
     const metadata = await this.readMetadata(input);
+    const answers = parseAnsweredMessages(metadata[ANSWERED_KEY]);
 
-    await this.writeMetadata(input, { ...metadata, [BOOKING_STATE_KEY]: input.state });
+    return answers.find(({ messageId }) => messageId === input.messageId)?.reply ?? null;
   }
 
-  async clearConversationBookingState(input: ConversationKey): Promise<void> {
-    const { [BOOKING_STATE_KEY]: _cleared, ...metadata } = await this.readMetadata(input);
+  async saveConversationBookingState(
+    input: ConversationKey & {
+      state: ConversationBookingState | null;
+      answered: AnsweredMessage;
+    },
+  ): Promise<void> {
+    const { [BOOKING_STATE_KEY]: _previous, ...metadata } = await this.readMetadata(input);
+    const answers = parseAnsweredMessages(metadata[ANSWERED_KEY]);
 
-    await this.writeMetadata(input, metadata);
+    await this.writeMetadata(input, {
+      ...metadata,
+      ...(input.state ? { [BOOKING_STATE_KEY]: input.state } : {}),
+      [ANSWERED_KEY]: withAnswer(answers, input.answered),
+    });
   }
 
   private async readMetadata(input: ConversationKey): Promise<Record<string, unknown>> {

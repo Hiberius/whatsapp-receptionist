@@ -1,6 +1,9 @@
 import { AppError } from '@/lib/errors/app-error';
 import type { SupportedLanguage } from '@/lib/i18n/language';
-import type { StructuredBookingRequest } from '@/server/ai/booking-extractor';
+import type {
+  BookingRequestExtractor,
+  StructuredBookingRequest,
+} from '@/server/ai/booking-extractor';
 import {
   describesAppointment,
   matchingAppointments,
@@ -13,6 +16,7 @@ import {
   type Question,
 } from '@/server/ai/booking-flow/customer-answer';
 import { appointmentLabel } from '@/server/ai/booking-flow/format';
+import type { TurnMemory } from '@/server/ai/booking-flow/memory';
 import { chosenSlotIndex } from '@/server/ai/booking-flow/slots';
 import {
   storeBookingRequest,
@@ -38,6 +42,8 @@ export type Turn = {
    * time, and still says which appointment it is about.
    */
   mentioned: StructuredBookingRequest;
+  /** Collects what this message changes, to be written together with the answer. */
+  memory: TurnMemory;
 };
 
 export type FlowReply = Omit<BookingBridgeReply, 'language'>;
@@ -73,15 +79,53 @@ export function bridgeMetadata(
   return { bookingBridge: { action, ...details } };
 }
 
-export function stateFrom(turn: Turn, draft: StateDraft): ConversationBookingState {
+/** What we asked, for when the customer answers. */
+export function saveState(turn: Turn, draft: StateDraft): void {
   const proposedAt = turn.input.occurredAt;
 
-  return {
+  turn.memory.set({
     ...draft,
     language: turn.language,
     proposedAt: proposedAt.toISOString(),
     expiresAt: new Date(proposedAt.getTime() + STATE_TTL_MS).toISOString(),
+  });
+}
+
+export function clearState(turn: Turn): void {
+  turn.memory.set(null);
+}
+
+export function dropFlow(turn: Turn): FlowReply {
+  clearState(turn);
+
+  return reply(turn.messages.dropped, 'flow_dropped');
+}
+
+export function appointmentNotFound(turn: Turn, action: string): FlowReply {
+  clearState(turn);
+
+  return {
+    ...reply(turn.messages.appointmentNotFound, action, { request: describeRequest(turn.request) }),
+    handoffReason: 'The customer mentions an appointment that is not linked to this number.',
   };
+}
+
+export function extractRequest(
+  extractor: BookingRequestExtractor,
+  input: BookingBridgeInput,
+  timezone: string,
+  language: SupportedLanguage,
+  text: string,
+  options: { includeRefused?: boolean } = {},
+): Promise<StructuredBookingRequest> {
+  return extractor.extract({
+    ...options,
+    text,
+    now: input.occurredAt,
+    timezone,
+    language,
+    ...(input.locale !== undefined ? { locale: input.locale } : {}),
+  });
 }
 
 export function questionFor(status: ConversationBookingState['status']): Question {
@@ -206,6 +250,11 @@ export function isSideQuestion(turn: Turn): boolean {
 
 export function isConflict(error: unknown): boolean {
   return error instanceof AppError && error.code === 'conflict';
+}
+
+/** Already canceled, by an earlier attempt at this message or by the staff. */
+export function isNoLongerConfirmed(error: unknown): boolean {
+  return error instanceof AppError && error.code === 'bad_request';
 }
 
 /** What goes into the message metadata: no name and no phone number. */

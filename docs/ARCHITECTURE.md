@@ -26,7 +26,7 @@ flowchart TD
     N --> O[Sent at once, tried again if it fails]
 ```
 
-1. **The webhook** ([`route.ts`](../src/app/api/webhook/whatsapp/route.ts)) checks a shared secret and a rate limit, finds the business by the number the message was sent to, and saves the message. WhatsApp may deliver the same event twice: the second time only what is missing gets done, so a customer never reads the same answer twice and a failure halfway is made good.
+1. **The webhook** ([`route.ts`](../src/app/api/webhook/whatsapp/route.ts)) checks a shared secret and a rate limit, finds the business by the number the message was sent to, and saves the message. WhatsApp may deliver the same event twice: the second time only what is missing gets done, so a customer never reads the same answer twice and a failure halfway is made good. A booking takes the id of the message that asked for it, so it cannot be made twice.
 2. **Fixed rules come first** ([`sensitive-signals.ts`](../src/server/ai/sensitive-signals.ts)). Emergencies, severe symptoms, self-harm, violence and legal threats go to a person before any model sees them, in both languages, on every message.
 3. **Then the reasons to stay quiet** ([`auto-reply.ts`](../src/server/whatsapp/auto-reply.ts)): a person has taken over this conversation, the assistant is switched off, the customer wrote STOP, or the plan has run out for the month. The message still lands in the inbox, and an emergency still alerts your team.
 4. **Haiku 5.5 sorts the message** ([`llm-intent-classifier.ts`](../src/server/ai/llm-intent-classifier.ts)): booking, price, hours, a request for a person and so on. If it does not answer within 5 seconds, a list of rules does the job.
@@ -38,7 +38,7 @@ The two time limits add up to 18 seconds because WhatsApp waits about 20 for the
 
 ## When a person takes over
 
-[`escalation.ts`](../src/server/conversations/escalation.ts) does three things, most important first: it marks the conversation, tells the customer that someone is coming, and emails the team. If the last two fail, the first one stands and the conversation waits at the top of the inbox.
+[`escalation.ts`](../src/server/conversations/escalation.ts) does three things, most important first: it marks the conversation, tells the customer that someone is coming, and emails the team. If the last two fail, the first one stands and the conversation waits at the top of the inbox. An emergency in a conversation that is already waiting sends another email, one every 15 minutes at most.
 
 From then on the assistant is silent in that conversation. It comes back when somebody in the team hands it back.
 

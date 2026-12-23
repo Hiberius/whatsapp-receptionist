@@ -1,5 +1,6 @@
 /* eslint-disable no-restricted-syntax -- the calendar below is a fake: the cast
 only satisfies the constructor. */
+import { AppError } from '@/lib/errors/app-error';
 import { RuleBasedIntentClassifier } from '@/server/ai/intent-router';
 import {
   BookingBridgeService,
@@ -29,6 +30,12 @@ export class BookingConversation {
   customerName: string | null = null;
   /** Messages the booking service sent on top of the replies. */
   extraMessages = 0;
+  /** The database is gone right after the appointment has changed. */
+  failNextSave = false;
+  lastMessageId = '';
+  private lastText = '';
+  private messageCount = 0;
+  private readonly answers = new Map<string, BookingBridgeReply>();
   private readonly bridge: BookingBridgeService;
   private readonly classifier = new RuleBasedIntentClassifier();
 
@@ -51,11 +58,21 @@ export class BookingConversation {
   }
 
   async send(text: string): Promise<BookingBridgeReply> {
+    this.messageCount += 1;
+    this.lastText = text;
+    this.lastMessageId = `message_${this.messageCount}`;
+
+    return this.resend();
+  }
+
+  /** The same message again, as WhatsApp does when it got no answer from us. */
+  async resend(text = this.lastText, messageId = this.lastMessageId): Promise<BookingBridgeReply> {
     const { intent } = await this.classifier.classify({ text, locale: 'en-US' });
 
     return this.bridge.createBookingReply({
       tenantId: 'tenant_1',
       conversationId: 'conversation_1',
+      messageId,
       customerIdentifier: '15551234567',
       customerName: this.customerName,
       text,
@@ -93,12 +110,19 @@ export class BookingConversation {
       getTenantTimezone: async () => this.timezone,
       listActiveServices: async () => this.services,
       getConversationBookingState: async () => this.state,
-      saveConversationBookingState: async ({ state }) => {
+      getEarlierReply: async ({ messageId }) => this.answers.get(messageId) ?? null,
+      saveConversationBookingState: async ({ state, answered }) => {
+        if (this.failNextSave) {
+          this.failNextSave = false;
+          throw new Error('connection reset');
+        }
+
         // Through JSON, as in the database: dates that are not strings would break here.
-        this.state = JSON.parse(JSON.stringify(state)) as ConversationBookingState;
-      },
-      clearConversationBookingState: async () => {
-        this.state = null;
+        this.state = JSON.parse(JSON.stringify(state)) as ConversationBookingState | null;
+        this.answers.set(
+          answered.messageId,
+          JSON.parse(JSON.stringify(answered.reply)) as BookingBridgeReply,
+        );
       },
       listCustomerAppointments: async ({ from, to }) =>
         this.appointments.filter(({ scheduledAt }) => scheduledAt >= from && scheduledAt <= to),
@@ -114,13 +138,23 @@ export class BookingConversation {
         maxSlots: number;
       }) => this.openSlots(input).slice(0, input.maxSlots),
       createAppointment: async (input: {
+        appointmentId: string;
         serviceId: string;
         customerName: string;
         scheduledAt: Date;
         sendConfirmation?: boolean;
       }) => {
+        const { appointmentId } = input;
+
+        if (
+          this.appointments.some(
+            ({ scheduledAt }) => scheduledAt.getTime() === input.scheduledAt.getTime(),
+          )
+        ) {
+          throw new AppError('conflict', 'Requested appointment slot is unavailable');
+        }
+
         const confirmationQueued = this.countExtra(input.sendConfirmation);
-        const appointmentId = `appointment_${this.appointments.length + 1}`;
         this.appointments.push({
           appointmentId,
           serviceId: input.serviceId,
@@ -192,7 +226,7 @@ export class BookingConversation {
     const index = this.appointments.findIndex((item) => item.appointmentId === appointmentId);
 
     if (index < 0) {
-      throw new Error(`No appointment ${appointmentId}`);
+      throw new AppError('bad_request', 'Only confirmed appointments can be changed');
     }
 
     return index;

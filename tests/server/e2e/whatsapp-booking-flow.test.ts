@@ -10,6 +10,7 @@ import {
   BookingBridgeService,
   type BookingBridgeRepository,
   type BookingServiceOption,
+  type BookingBridgeReply,
   type ConversationBookingState,
   type CustomerAppointmentForBridge,
 } from '@/server/ai/booking-bridge';
@@ -633,19 +634,24 @@ class InMemoryWhatsAppBookingRepository
     return state;
   }
 
-  async saveConversationBookingState(input: { state: ConversationBookingState }): Promise<void> {
-    const conversation = this.requireConversation();
-    conversation.metadata = {
-      ...conversation.metadata,
-      bookingState: input.state,
-    };
+  private readonly answers = new Map<string, BookingBridgeReply>();
+
+  async getEarlierReply(input: { messageId: string }): Promise<BookingBridgeReply | null> {
+    return this.answers.get(input.messageId) ?? null;
   }
 
-  async clearConversationBookingState(): Promise<void> {
+  async saveConversationBookingState(input: {
+    state: ConversationBookingState | null;
+    answered: { messageId: string; reply: BookingBridgeReply };
+  }): Promise<void> {
     const conversation = this.requireConversation();
     const metadata = { ...conversation.metadata };
     delete metadata.bookingState;
-    conversation.metadata = metadata;
+    conversation.metadata = {
+      ...metadata,
+      ...(input.state ? { bookingState: input.state } : {}),
+    };
+    this.answers.set(input.answered.messageId, input.answered.reply);
   }
 
   async listCustomerAppointments(input: {

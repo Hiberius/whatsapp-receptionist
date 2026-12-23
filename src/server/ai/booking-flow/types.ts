@@ -5,6 +5,8 @@ import type { IntentCategory } from '@/server/ai/intent-router';
 export type BookingBridgeInput = {
   tenantId: string;
   conversationId: string;
+  /** The saved message (a uuid). When it is handled twice, the second time changes nothing. */
+  messageId: string;
   customerIdentifier: string;
   customerName: string | null;
   text: string;
@@ -22,6 +24,9 @@ export type BookingBridgeReply = {
   handoffReason?: string;
   metadata: Record<string, unknown>;
 };
+
+/** A message that changed the conversation, and what we answered. */
+export type AnsweredMessage = { messageId: string; reply: BookingBridgeReply };
 
 export type BookingServiceOption = {
   id: string;
@@ -46,12 +51,19 @@ export type BookingBridgeRepository = {
     tenantId: string;
     conversationId: string;
   }): Promise<ConversationBookingState | null>;
+  /** What we answered to this very message, if it has been handled before. */
+  getEarlierReply(input: {
+    tenantId: string;
+    conversationId: string;
+    messageId: string;
+  }): Promise<BookingBridgeReply | null>;
+  /** Writes the state (`null` clears it) and the answer in one go. */
   saveConversationBookingState(input: {
     tenantId: string;
     conversationId: string;
-    state: ConversationBookingState;
+    state: ConversationBookingState | null;
+    answered: AnsweredMessage;
   }): Promise<void>;
-  clearConversationBookingState(input: { tenantId: string; conversationId: string }): Promise<void>;
   listCustomerAppointments(input: {
     tenantId: string;
     customerIdentifier: string;

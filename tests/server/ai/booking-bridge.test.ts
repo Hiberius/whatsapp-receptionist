@@ -143,7 +143,7 @@ describe('BookingBridgeService', () => {
       metadata: {
         bookingBridge: {
           action: 'appointment_created',
-          appointmentId: 'appointment_1',
+          appointmentId: 'message_1',
         },
       },
     });
@@ -151,6 +151,7 @@ describe('BookingBridgeService', () => {
       tenantId: 'tenant_1',
       serviceId: 'service_1',
       conversationId: 'conversation_1',
+      appointmentId: 'message_1',
       customerIdentifier: '393331112233',
       customerPhone: '393331112233',
       scheduledAt: new Date('2026-04-28T10:00:00.000Z'),
@@ -634,14 +635,15 @@ class FakeBookingBridgeRepository implements BookingBridgeRepository {
     return this.savedState;
   }
 
-  async saveConversationBookingState(input: { state: ConversationBookingState }): Promise<void> {
-    this.savedState = input.state;
-    this.cleared = false;
+  async getEarlierReply(): Promise<null> {
+    return null;
   }
 
-  async clearConversationBookingState(): Promise<void> {
-    this.savedState = null;
-    this.cleared = true;
+  async saveConversationBookingState(input: {
+    state: ConversationBookingState | null;
+  }): Promise<void> {
+    this.savedState = input.state;
+    this.cleared = input.state === null;
   }
 
   async listCustomerAppointments(): Promise<CustomerAppointmentForBridge[]> {
@@ -704,6 +706,7 @@ function baseInput() {
   return {
     tenantId: 'tenant_1',
     conversationId: 'conversation_1',
+    messageId: 'message_1',
     customerIdentifier: '393331112233',
     customerName: null,
     text: 'Vorrei prenotare',

@@ -4,7 +4,10 @@ import {
   startsWithinTimePreference,
   type StructuredBookingRequest,
 } from '@/server/ai/booking-extractor';
-import type { PendingAppointmentReference } from '@/server/ai/booking-flow/state';
+import type {
+  PendingAppointmentReference,
+  PendingBookingSlot,
+} from '@/server/ai/booking-flow/state';
 import type { Turn } from '@/server/ai/booking-flow/turn';
 import type { BookingBridgeRepository } from '@/server/ai/booking-flow/types';
 
@@ -46,6 +49,26 @@ export async function findCustomerAppointments(
   return matches.length > 0
     ? { matches, isExact: true }
     : { matches: upcoming, isExact: !describesAppointment(request) };
+}
+
+/**
+ * The time is taken. By this same message, perhaps: the server can stop after
+ * the appointment is saved and before the customer hears about it.
+ */
+export async function isBookedByThisMessage(
+  repository: BookingBridgeRepository,
+  { input }: Pick<Turn, 'input'>,
+  slot: PendingBookingSlot,
+): Promise<boolean> {
+  const appointments = await repository.listCustomerAppointments({
+    tenantId: input.tenantId,
+    customerIdentifier: input.customerIdentifier,
+    from: new Date(slot.start),
+    to: new Date(slot.end),
+    limit: MAX_LISTED_APPOINTMENTS,
+  });
+
+  return appointments.some(({ appointmentId }) => appointmentId === input.messageId);
 }
 
 /** The appointments that agree with everything the customer said, soonest first. */

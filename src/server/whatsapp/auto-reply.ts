@@ -297,6 +297,7 @@ export class WhatsAppAutoReplyService implements WhatsAppAutoReplyHandler {
     const reply = await this.bookingBridge?.createBookingReply({
       tenantId: input.tenantId,
       conversationId: input.conversationId,
+      messageId: input.inboundMessageId,
       customerIdentifier: input.customerIdentifier,
       customerName: conversation.customerName,
       text: input.text,
