@@ -1,4 +1,5 @@
 import { AppError } from '@/lib/errors/app-error';
+import { DEFAULT_LANGUAGE } from '@/lib/i18n/language';
 import { env } from '@/lib/env';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 
@@ -163,7 +164,8 @@ export function createWhatsAppTemplateSyncService(): WhatsAppTemplateSyncService
 
 export function normalizeTemplate(value: Record<string, unknown>): SyncedWhatsAppTemplate | null {
   const name = getString(value.name);
-  const languageCode = getString(value.language_code) ?? getString(value.language) ?? 'it';
+  const languageCode =
+    getString(value.language_code) ?? getString(value.language) ?? DEFAULT_LANGUAGE;
   const category = normalizeCategory(value.category);
   const status = normalizeStatus(value.status);
 

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { conversationReplyState } from '../../helpers/conversation-reply-state';
+
 import {
   WhatsAppAutoReplyService,
   type WhatsAppAutoReplyRepository,
@@ -16,6 +18,7 @@ import type {
   DomainReplyResult,
 } from '@/server/ai/domain-reply';
 import type {
+  ConversationReplyState,
   EnqueueOutboundMessageInput,
   EnqueueOutboundMessageResult,
   InsertOutboundMessageInput,
@@ -179,6 +182,7 @@ function baseInput() {
 }
 
 class FakeAutoReplyRepository implements WhatsAppAutoReplyRepository {
+  replyState: ConversationReplyState = conversationReplyState();
   readonly tenantConfigs = new Map<string, TenantMessagingConfig>();
   readonly messageAnalyses: UpdateInboundMessageAnalysisInput[] = [];
   readonly outboundMessages: InsertOutboundMessageInput[] = [];
@@ -189,6 +193,10 @@ class FakeAutoReplyRepository implements WhatsAppAutoReplyRepository {
     messagesDelta: number;
     aiCostCentsDelta?: number;
   }> = [];
+
+  async getConversationReplyState(): Promise<ConversationReplyState> {
+    return this.replyState;
+  }
 
   async getTenantMessagingConfig(tenantId: string): Promise<TenantMessagingConfig> {
     return (

@@ -1,10 +1,13 @@
 import { AppError, toAppError } from '@/lib/errors/app-error';
 import { env } from '@/lib/env';
+import { detectLanguage, languageFromLocale } from '@/lib/i18n/language';
 import { logger } from '@/lib/logging/logger';
 import { createBookingBridgeService } from '@/server/ai/booking-bridge';
 import { type ReplyOrchestrator } from '@/server/ai/reply-orchestrator';
+import { messagesFor } from '@/server/messages';
 import { createUsageLimitsService, type UsageLimitsService } from '@/server/usage/limits';
 import { WhatsAppAutoReplyService } from '@/server/whatsapp/auto-reply';
+import { isWhatsAppOptOutCommand } from '@/server/whatsapp/opt-out';
 import type { WhatsAppWebhookPayload } from '@/types/whatsapp';
 import {
   extractWhatsAppWebhookEvents,
@@ -183,7 +186,7 @@ export class WhatsAppWebhookService {
       tenantId,
       channel: 'whatsapp',
       customerIdentifier: event.message.from,
-      customerName: null,
+      customerName: event.message.profileName,
       lastMessageAt: event.occurredAt,
       metadata: {
         provider: event.provider,
@@ -256,6 +259,7 @@ export class WhatsAppWebhookService {
             customerIdentifier: event.message.from,
             inboundExternalId: event.externalId,
             messageId: inserted.messageId,
+            text: event.message.textBody,
             occurredAt: event.occurredAt,
           });
 
@@ -310,14 +314,17 @@ export class WhatsAppWebhookService {
     customerIdentifier: string;
     inboundExternalId: string;
     messageId: string;
+    text: string;
     occurredAt: Date;
   }): Promise<void> {
+    const config = await this.repository.getTenantMessagingConfig(input.tenantId);
+    const language = detectLanguage(input.text) ?? languageFromLocale(config.defaultLocale);
+    const body = messagesFor(language).optedOut;
     const outbound = await this.repository.insertOutboundMessage({
       tenantId: input.tenantId,
       conversationId: input.conversationId,
       externalId: `opt-out-confirmation:${input.inboundExternalId}`,
-      content:
-        'Confermo: non riceverai piu messaggi automatici da Ambrogio su WhatsApp. Per riattivarli, contatta direttamente lo studio.',
+      content: body,
       createdAt: input.occurredAt,
       metadata: {
         source: 'whatsapp_opt_out_confirmation',
@@ -337,7 +344,7 @@ export class WhatsAppWebhookService {
       payload: {
         type: 'text',
         text: {
-          body: 'Confermo: non riceverai piu messaggi automatici da Ambrogio su WhatsApp. Per riattivarli, contatta direttamente lo studio.',
+          body,
           previewUrl: false,
         },
         metadata: {
@@ -369,27 +376,4 @@ function toMetricMonth(date: Date): string {
   const month = String(date.getUTCMonth() + 1).padStart(2, '0');
 
   return `${year}-${month}-01`;
-}
-
-function isWhatsAppOptOutCommand(text: string): boolean {
-  const normalized = text
-    .normalize('NFD')
-    .replace(/\p{Diacritic}/gu, '')
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-
-  if (!normalized) {
-    return false;
-  }
-
-  if (/\b(appuntamento|prenotazione|visita|orario|sposta|annulla)\b/.test(normalized)) {
-    return false;
-  }
-
-  return (
-    /\b(stop|unsubscribe|rimuovimi|cancellami|disiscrivimi)\b/.test(normalized) ||
-    /\b(non scrivetemi|non contattatemi|basta messaggi)\b/.test(normalized)
-  );
 }

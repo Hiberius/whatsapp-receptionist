@@ -1,0 +1,151 @@
+import { AppError } from '@/lib/errors/app-error';
+import type { SupportedLanguage } from '@/lib/i18n/language';
+import type { StructuredBookingRequest } from '@/server/ai/booking-extractor';
+import {
+  describesAppointment,
+  matchingAppointments,
+} from '@/server/ai/booking-flow/appointment-lookup';
+import {
+  mentionsExistingAppointment,
+  readCustomerAnswer,
+  type CustomerAnswer,
+  type Question,
+} from '@/server/ai/booking-flow/customer-answer';
+import { chosenSlotIndex } from '@/server/ai/booking-flow/slots';
+import {
+  storeBookingRequest,
+  type ConversationBookingState,
+  type PendingAppointmentReference,
+  type PendingBookingSlot,
+} from '@/server/ai/booking-flow/state';
+import type { BookingBridgeInput, BookingBridgeReply } from '@/server/ai/booking-flow/types';
+import type { CustomerMessages } from '@/server/messages/types';
+
+/** One customer message, with everything the flow needs to answer it. */
+export type Turn = {
+  input: BookingBridgeInput;
+  timezone: string;
+  language: SupportedLanguage;
+  locale: string;
+  messages: CustomerMessages;
+  request: StructuredBookingRequest;
+};
+
+export type FlowReply = Omit<BookingBridgeReply, 'language'>;
+
+export type StateDraft<State = ConversationBookingState> = State extends ConversationBookingState
+  ? Omit<State, 'language' | 'proposedAt' | 'expiresAt'>
+  : never;
+
+export const notHandled: FlowReply = { handled: false, replyText: null, metadata: {} };
+
+export function conversationKey(input: BookingBridgeInput): {
+  tenantId: string;
+  conversationId: string;
+} {
+  return { tenantId: input.tenantId, conversationId: input.conversationId };
+}
+
+export function reply(
+  replyText: string,
+  action: string,
+  details: Record<string, unknown> = {},
+): FlowReply {
+  return { handled: true, replyText, metadata: bridgeMetadata(action, details) };
+}
+
+export function bridgeMetadata(
+  action: string,
+  details: Record<string, unknown>,
+): Record<string, unknown> {
+  return { bookingBridge: { action, ...details } };
+}
+
+export function questionFor(status: ConversationBookingState['status']): Question {
+  if (status === 'cancellation_selection') {
+    return 'cancel';
+  }
+
+  return status.startsWith('reschedule') ? 'move' : 'pick';
+}
+
+export function readAnswer(turn: Turn, question: Question): CustomerAnswer {
+  return readCustomerAnswer(turn.input.text, turn.language, question);
+}
+
+export function pickSlot(
+  turn: Turn,
+  answer: CustomerAnswer,
+  slots: readonly PendingBookingSlot[],
+): PendingBookingSlot | null {
+  const index = chosenSlotIndex({
+    answer,
+    slots,
+    request: turn.request,
+    text: turn.input.text,
+  });
+
+  return index === null ? null : (slots[index] ?? null);
+}
+
+export function pickAppointment(
+  turn: Turn,
+  answer: CustomerAnswer,
+  appointments: readonly PendingAppointmentReference[],
+): PendingAppointmentReference | null {
+  if (answer.kind === 'number') {
+    return appointments[answer.value - 1] ?? null;
+  }
+
+  if (answer.kind === 'yes') {
+    return appointments.length === 1 ? (appointments[0] ?? null) : null;
+  }
+
+  if (!describesAppointment(turn.request) || turn.input.text.includes('?')) {
+    return null;
+  }
+
+  const [match, ...others] = matchingAppointments(appointments, turn.request);
+
+  return match && others.length === 0 ? match : null;
+}
+
+export function changesAppointment(intent: BookingBridgeInput['intent']): boolean {
+  return intent === 'reschedule_request' || intent === 'cancellation_request';
+}
+
+/**
+ * While we are offering new times, "can we move it to Friday?" is about the
+ * offer. Only an explicit "my appointment" is about one already booked.
+ */
+export function changesExistingAppointment(turn: Turn): boolean {
+  return (
+    changesAppointment(turn.input.intent) &&
+    mentionsExistingAppointment(turn.input.text, turn.language)
+  );
+}
+
+export function isSideQuestion(turn: Turn): boolean {
+  const { intent } = turn.input;
+
+  return intent === 'pricing_question' || intent === 'opening_hours_question';
+}
+
+export function isConflict(error: unknown): boolean {
+  return error instanceof AppError && error.code === 'conflict';
+}
+
+export function withConfirmation(
+  text: string,
+  isQueued: boolean | undefined,
+  messages: CustomerMessages,
+): string {
+  return isQueued ? `${text} ${messages.confirmationFollows}` : text;
+}
+
+/** What goes into the message metadata: no name and no phone number. */
+export function describeRequest(request: StructuredBookingRequest): Record<string, unknown> {
+  const { customerName: _name, customerPhone: _phone, ...rest } = storeBookingRequest(request);
+
+  return rest;
+}

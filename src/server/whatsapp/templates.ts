@@ -1,4 +1,5 @@
 import { AppError } from '@/lib/errors/app-error';
+import { DEFAULT_LANGUAGE, languageFromLocale } from '@/lib/i18n/language';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import type {
   EnqueueOutboundMessageInput,
@@ -8,38 +9,54 @@ import type {
 } from '@/server/whatsapp/repository';
 import { SupabaseWhatsAppWebhookRepository } from '@/server/whatsapp/repository';
 
+/**
+ * The templates each tenant must have approved by Meta. `preview` is the copy we
+ * store in the inbox: the customer receives the text Meta approved.
+ */
 const whatsappTemplateDefinitions = {
   appointment_confirmation: {
     name: 'appointment_confirmation',
     category: 'utility',
-    defaultLanguageCode: 'it',
     requiredVariables: ['customerName', 'serviceName', 'scheduledAt', 'studioName'],
-    renderPreview: (variables: TemplateVariables) =>
-      `Conferma appuntamento per ${variables.customerName}: ${variables.serviceName} il ${variables.scheduledAt} presso ${variables.studioName}.`,
+    preview: {
+      en: (v: TemplateVariables) =>
+        `Hi ${v.customerName}, you are booked for ${v.serviceName} on ${v.scheduledAt} at ${v.studioName}.`,
+      it: (v: TemplateVariables) =>
+        `Conferma appuntamento per ${v.customerName}: ${v.serviceName} il ${v.scheduledAt} presso ${v.studioName}.`,
+    },
   },
   appointment_reminder_24h: {
     name: 'appointment_reminder_24h',
     category: 'utility',
-    defaultLanguageCode: 'it',
     requiredVariables: ['customerName', 'scheduledAt', 'studioName'],
-    renderPreview: (variables: TemplateVariables) =>
-      `Promemoria per ${variables.customerName}: appuntamento ${variables.scheduledAt} presso ${variables.studioName}.`,
+    preview: {
+      en: (v: TemplateVariables) =>
+        `Hi ${v.customerName}, a reminder of your appointment on ${v.scheduledAt} at ${v.studioName}.`,
+      it: (v: TemplateVariables) =>
+        `Promemoria per ${v.customerName}: appuntamento ${v.scheduledAt} presso ${v.studioName}.`,
+    },
   },
   appointment_reminder_1h: {
     name: 'appointment_reminder_1h',
     category: 'utility',
-    defaultLanguageCode: 'it',
     requiredVariables: ['customerName', 'scheduledAt', 'studioName'],
-    renderPreview: (variables: TemplateVariables) =>
-      `Promemoria per ${variables.customerName}: appuntamento tra poco, ${variables.scheduledAt}, presso ${variables.studioName}.`,
+    preview: {
+      en: (v: TemplateVariables) =>
+        `Hi ${v.customerName}, your appointment at ${v.studioName} is coming up: ${v.scheduledAt}.`,
+      it: (v: TemplateVariables) =>
+        `Promemoria per ${v.customerName}: appuntamento tra poco, ${v.scheduledAt}, presso ${v.studioName}.`,
+    },
   },
   appointment_cancellation: {
     name: 'appointment_cancellation',
     category: 'utility',
-    defaultLanguageCode: 'it',
     requiredVariables: ['customerName', 'scheduledAt', 'studioName'],
-    renderPreview: (variables: TemplateVariables) =>
-      `Avviso per ${variables.customerName}: appuntamento del ${variables.scheduledAt} presso ${variables.studioName} annullato.`,
+    preview: {
+      en: (v: TemplateVariables) =>
+        `Hi ${v.customerName}, your appointment on ${v.scheduledAt} at ${v.studioName} has been cancelled.`,
+      it: (v: TemplateVariables) =>
+        `Avviso per ${v.customerName}: appuntamento del ${v.scheduledAt} presso ${v.studioName} annullato.`,
+    },
   },
 } as const;
 
@@ -105,7 +122,7 @@ export class WhatsAppTemplateMessageService {
     input: EnqueueTemplateMessageInput,
   ): Promise<EnqueueTemplateMessageResult> {
     const definition = whatsappTemplateDefinitions[input.templateKey];
-    const languageCode = input.languageCode?.trim() || definition.defaultLanguageCode;
+    const languageCode = input.languageCode?.trim() || DEFAULT_LANGUAGE;
     const variables = normalizeAndValidateVariables(definition, input.variables);
     const approvedTemplate = await this.repository.findApprovedTemplate({
       tenantId: input.tenantId,
@@ -125,7 +142,7 @@ export class WhatsAppTemplateMessageService {
       tenantId: input.tenantId,
       conversationId: input.conversationId,
       externalId: templateExternalId(definition.name, input.idempotencyKey),
-      content: definition.renderPreview(variables),
+      content: definition.preview[languageFromLocale(languageCode)](variables),
       createdAt,
       metadata: {
         ...(input.metadata ?? {}),
@@ -214,9 +231,7 @@ export class SupabaseWhatsAppTemplateMessageRepository implements WhatsAppTempla
       .eq('tenant_id', input.tenantId)
       .eq('provider', 'whatsapp_360dialog')
       .eq('name', input.name)
-      .eq('language_code', input.languageCode)
-      .eq('status', 'approved')
-      .maybeSingle();
+      .eq('status', 'approved');
 
     if (error) {
       throw new AppError('upstream_error', 'Failed to read WhatsApp template', {
@@ -225,11 +240,15 @@ export class SupabaseWhatsAppTemplateMessageRepository implements WhatsAppTempla
       });
     }
 
-    if (!data) {
+    // Meta tells "en" from "en_US". A studio that approved either one is fine.
+    const rows = (data ?? []) as WhatsAppMessageTemplateRow[];
+    const row =
+      rows.find((candidate) => candidate.language_code === input.languageCode) ??
+      rows.find((candidate) => candidate.language_code.startsWith(`${input.languageCode}_`));
+
+    if (!row) {
       return null;
     }
-
-    const row = data as WhatsAppMessageTemplateRow;
 
     return {
       id: row.id,

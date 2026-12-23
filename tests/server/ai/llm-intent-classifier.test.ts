@@ -21,7 +21,7 @@ describe('LlmIntentClassifier', () => {
       matchedSignals: ['prezzo'],
       aiUsage: {
         feature: 'intent_classifier',
-        costCents: 1,
+        costCents: 0.0004,
         totalTokens: 15,
       },
     });
@@ -44,7 +44,6 @@ describe('LlmIntentClassifier', () => {
       matchedSignals: ['llm_low_confidence'],
       aiUsage: {
         feature: 'intent_classifier',
-        costCents: 1,
       },
     });
   });
@@ -75,7 +74,7 @@ class FakeLlmClient implements LlmClient {
 
     return {
       text: this.text,
-      model: ['clau', 'de-3-5-haiku-20241022'].join(''),
+      model: 'claude-haiku-5-5',
       inputTokens: 10,
       outputTokens: 5,
       stopReason: 'end_turn',

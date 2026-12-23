@@ -1,5 +1,7 @@
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import { AppError } from '@/lib/errors/app-error';
+import { DEFAULT_CURRENCY, DEFAULT_LOCALE, DEFAULT_TIMEZONE } from '@/lib/i18n/language';
+import { logger } from '@/lib/logging/logger';
 import { createEmbeddingClient, type EmbeddingClient } from '@/server/ai/embeddings';
 
 export type ConversationContextMessage = {
@@ -29,10 +31,26 @@ export type KnowledgeBaseSnippet = {
   updatedAt: string;
 };
 
+/**
+ * What a receptionist knows without looking anything up. Without it the model
+ * could not answer "how much is a cleaning?" or "are you open today?", even
+ * though both answers were already in the database.
+ */
+export type BusinessFacts = {
+  name: string;
+  address: string | null;
+  timezone: string;
+  /** Local date and time of the business, e.g. "Monday, April 27, 2026 at 9:00 AM". */
+  now: string;
+  services: Array<{ name: string; durationMinutes: number; price: string | null }>;
+  openingHours: Array<{ weekday: string; opens: string; closes: string }>;
+};
+
 export type AiRuntimeContext = {
   conversationMessages: ConversationContextMessage[];
   activePrompt: ActiveAiPrompt | null;
   knowledgeBase: KnowledgeBaseSnippet[];
+  business?: BusinessFacts | null;
   metadata: {
     loaded: boolean;
     promptKey: string;
@@ -73,6 +91,7 @@ export interface AiContextRepository {
     limit: number;
     minSimilarity: number;
   }): Promise<KnowledgeBaseSnippet[]>;
+  loadBusinessFacts?(input: { tenantId: string; now: Date }): Promise<BusinessFacts | null>;
 }
 
 export class AiContextProvider {
@@ -83,7 +102,7 @@ export class AiContextProvider {
 
   async load(input: AiContextLoadInput): Promise<AiRuntimeContext> {
     const promptKey = input.promptKey ?? 'domain_reply';
-    const [messages, prompts, knowledge] = await Promise.all([
+    const [messages, prompts, knowledge, business] = await Promise.all([
       this.repository.listConversationMessages({
         tenantId: input.tenantId,
         conversationId: input.conversationId,
@@ -94,6 +113,7 @@ export class AiContextProvider {
         promptKey,
       }),
       this.loadKnowledgeBase(input),
+      this.repository.loadBusinessFacts?.({ tenantId: input.tenantId, now: new Date() }) ?? null,
     ]);
     const activePrompt = selectActivePrompt(prompts, input.tenantId);
     const knowledgeBase = knowledge.entries;
@@ -102,6 +122,7 @@ export class AiContextProvider {
       conversationMessages: messages.map(truncateConversationMessage),
       activePrompt,
       knowledgeBase,
+      business,
       metadata: {
         loaded: true,
         promptKey,
@@ -146,7 +167,11 @@ export class AiContextProvider {
             strategy: 'vector',
           };
         }
-      } catch {
+      } catch (error) {
+        logger.warn(
+          { err: error, tenantId: input.tenantId },
+          'Vector search failed, falling back to keyword search',
+        );
         const entries = await this.loadLexicalKnowledgeBase(input, limit);
 
         return {
@@ -267,6 +292,47 @@ export class SupabaseAiContextRepository implements AiContextRepository {
     }));
   }
 
+  async loadBusinessFacts(input: { tenantId: string; now: Date }): Promise<BusinessFacts | null> {
+    const [tenant, config, services, hours] = await Promise.all([
+      this.supabase.from('tenants').select('name, timezone').eq('id', input.tenantId).maybeSingle(),
+      this.supabase
+        .from('tenant_config')
+        .select('studio_name, address, city, default_locale, currency')
+        .eq('tenant_id', input.tenantId)
+        .maybeSingle(),
+      this.supabase
+        .from('services')
+        .select('name, duration_minutes, price_cents')
+        .eq('tenant_id', input.tenantId)
+        .eq('active', true)
+        .order('name', { ascending: true })
+        .limit(40),
+      this.supabase
+        .from('business_hours')
+        .select('weekday, opens_at, closes_at')
+        .eq('tenant_id', input.tenantId)
+        .eq('active', true)
+        .order('weekday', { ascending: true }),
+    ]);
+    const error = tenant.error ?? config.error ?? services.error ?? hours.error;
+
+    if (error) {
+      throw toRepositoryError('Failed to load business facts for the AI', error);
+    }
+
+    if (!tenant.data) {
+      return null;
+    }
+
+    return toBusinessFacts({
+      tenant: tenant.data as BusinessTenantRow,
+      config: config.data as BusinessConfigRow | null,
+      services: (services.data ?? []) as BusinessServiceRow[],
+      hours: (hours.data ?? []) as BusinessHoursRow[],
+      now: input.now,
+    });
+  }
+
   async matchKnowledgeBaseByEmbedding(input: {
     tenantId: string;
     embedding: number[];
@@ -350,6 +416,58 @@ type KnowledgeBaseRow = {
 type KnowledgeBaseMatchRow = KnowledgeBaseRow & {
   similarity: number;
 };
+
+type BusinessTenantRow = { name: string; timezone: string | null };
+
+type BusinessConfigRow = {
+  studio_name: string | null;
+  address: string | null;
+  city: string | null;
+  default_locale: string | null;
+  currency: string | null;
+};
+
+type BusinessServiceRow = { name: string; duration_minutes: number; price_cents: number | null };
+
+type BusinessHoursRow = { weekday: number; opens_at: string; closes_at: string };
+
+const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+export function toBusinessFacts(input: {
+  tenant: BusinessTenantRow;
+  config: BusinessConfigRow | null;
+  services: BusinessServiceRow[];
+  hours: BusinessHoursRow[];
+  now: Date;
+}): BusinessFacts {
+  const timezone = input.tenant.timezone || DEFAULT_TIMEZONE;
+  const locale = input.config?.default_locale || DEFAULT_LOCALE;
+  const price = new Intl.NumberFormat(locale, {
+    style: 'currency',
+    currency: input.config?.currency || DEFAULT_CURRENCY,
+  });
+
+  return {
+    name: input.config?.studio_name || input.tenant.name,
+    address: [input.config?.address, input.config?.city].filter(Boolean).join(', ') || null,
+    timezone,
+    now: new Intl.DateTimeFormat('en-US', {
+      dateStyle: 'full',
+      timeStyle: 'short',
+      timeZone: timezone,
+    }).format(input.now),
+    services: input.services.map((service) => ({
+      name: service.name,
+      durationMinutes: service.duration_minutes,
+      price: service.price_cents === null ? null : price.format(service.price_cents / 100),
+    })),
+    openingHours: input.hours.map((row) => ({
+      weekday: weekdays[row.weekday] ?? String(row.weekday),
+      opens: row.opens_at.slice(0, 5),
+      closes: row.closes_at.slice(0, 5),
+    })),
+  };
+}
 
 function selectActivePrompt(prompts: ActiveAiPrompt[], tenantId: string): ActiveAiPrompt | null {
   const tenantPrompt = prompts

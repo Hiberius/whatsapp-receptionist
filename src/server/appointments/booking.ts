@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { AppError } from '@/lib/errors/app-error';
+import { DEFAULT_TIMEZONE } from '@/lib/i18n/language';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import {
   GoogleCalendarProvider,
@@ -862,7 +863,7 @@ export class SupabaseAppointmentBookingRepository implements AppointmentBookingR
 
     return {
       tenantId: input.tenantId,
-      timezone: tenantRow.timezone || 'Europe/Rome',
+      timezone: tenantRow.timezone || DEFAULT_TIMEZONE,
       studioName: configRow?.studio_name ?? 'Studio',
       address: configRow?.address ?? null,
       bookingMinLeadMinutes: configRow?.booking_min_lead_minutes ?? 120,
@@ -1258,13 +1259,13 @@ function appointmentDescription(
   context: BookingServiceContext,
 ): string {
   const lines = [
-    `Prenotazione creata da Ambrogio.ai`,
-    `Servizio: ${context.service.name}`,
-    `Cliente: ${input.customerName}`,
+    'Booked by the WhatsApp receptionist',
+    `Service: ${context.service.name}`,
+    `Customer: ${input.customerName}`,
   ];
 
   if (input.customerPhone) {
-    lines.push(`Telefono: ${input.customerPhone}`);
+    lines.push(`Phone: ${input.customerPhone}`);
   }
 
   if (input.notes) {

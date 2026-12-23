@@ -50,13 +50,12 @@ describe('BookingBridgeService', () => {
         },
       },
     });
-    expect(reply.replyText).toContain('Ho trovato questi slot');
-    expect(reply.replyText).toContain('confermo 1');
+    expect(reply.replyText).toContain('Ho trovato questi orari');
+    expect(reply.replyText).toContain('Rispondi 1, 2 o 3');
     expect(savedSlots(repository)).toHaveLength(3);
     expect(booking.availabilityCalls[0]).toMatchObject({
       tenantId: 'tenant_1',
       serviceId: 'service_1',
-      maxSlots: 3,
     });
   });
 
@@ -84,7 +83,6 @@ describe('BookingBridgeService', () => {
     expect(booking.availabilityCalls[0]).toMatchObject({
       from: new Date('2026-04-28T13:00:00.000Z'),
       to: new Date('2026-04-28T18:00:00.000Z'),
-      maxSlots: 20,
     });
     expect(savedSlots(repository).map((item) => item.start)).toEqual([
       '2026-04-28T14:00:00.000Z',
@@ -260,7 +258,6 @@ describe('BookingBridgeService', () => {
       serviceId: 'service_1',
       excludeAppointmentId: 'appointment_1',
       durationMinutes: 30,
-      maxSlots: 20,
     });
     expect(repository.savedState).toMatchObject({
       status: 'reschedule_slots_proposed',

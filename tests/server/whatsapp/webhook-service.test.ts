@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
+import { conversationReplyState } from '../../helpers/conversation-reply-state';
+
 import { AppError } from '@/lib/errors/app-error';
 import {
   WhatsAppWebhookService,
   type ProcessWhatsAppWebhookContext,
 } from '@/server/whatsapp/service';
 import type {
+  ConversationReplyState,
   EnqueueOutboundMessageInput,
   EnqueueOutboundMessageResult,
   EnqueueVoiceProcessingJobInput,
@@ -252,7 +255,7 @@ describe('WhatsAppWebhookService', () => {
     });
     expect(repository.outboundMessages[0]).toMatchObject({
       externalId: 'opt-out-confirmation:message:wamid.stop',
-      content: expect.stringContaining('non riceverai piu messaggi automatici'),
+      content: expect.stringContaining('non riceverai più messaggi automatici'),
       metadata: {
         source: 'whatsapp_opt_out_confirmation',
       },
@@ -337,6 +340,7 @@ function audioPayload(messageId: string) {
 }
 
 class FakeWhatsAppWebhookRepository implements WhatsAppWebhookRepository {
+  replyState: ConversationReplyState = conversationReplyState();
   readonly tenants = new Map<string, TenantResolution>();
   readonly tenantConfigs = new Map<string, TenantMessagingConfig>();
   readonly optOuts = new Set<string>();
@@ -425,6 +429,10 @@ class FakeWhatsAppWebhookRepository implements WhatsAppWebhookRepository {
 
   async updateInboundMessageAnalysis(input: UpdateInboundMessageAnalysisInput): Promise<void> {
     this.messageAnalyses.push(input);
+  }
+
+  async getConversationReplyState(): Promise<ConversationReplyState> {
+    return this.replyState;
   }
 
   async getTenantMessagingConfig(tenantId: string): Promise<TenantMessagingConfig> {

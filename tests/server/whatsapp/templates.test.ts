@@ -32,6 +32,7 @@ describe('WhatsAppTemplateMessageService', () => {
       conversationId: 'conversation_1',
       recipientIdentifier: '393331112233',
       templateKey: 'appointment_reminder_24h',
+      languageCode: 'it',
       idempotencyKey: 'appointment_123:reminder_24h',
       createdAt: now,
       variables: {
@@ -86,6 +87,36 @@ describe('WhatsAppTemplateMessageService', () => {
     expect(repository.usageIncrements).toEqual([
       { tenantId: 'tenant_1', metricMonth: '2026-04-01', messagesDelta: 1 },
     ]);
+  });
+
+  it('uses the English template, and an English preview, unless told otherwise', async () => {
+    const repository = new FakeTemplateRepository();
+    repository.approvedTemplates.set(templateKey('tenant_1', 'appointment_confirmation', 'en'), {
+      id: 'template_en',
+      name: 'appointment_confirmation',
+      languageCode: 'en',
+      category: 'utility',
+    });
+    const service = new WhatsAppTemplateMessageService(repository);
+
+    const result = await service.enqueueTemplateMessage({
+      tenantId: 'tenant_1',
+      conversationId: 'conversation_1',
+      recipientIdentifier: '15551234567',
+      templateKey: 'appointment_confirmation',
+      idempotencyKey: 'appointment_1:confirmation',
+      variables: {
+        customerName: 'Anna Reed',
+        serviceName: 'Cleaning',
+        scheduledAt: 'Tuesday, April 28, 2026 at 10:00 AM',
+        studioName: 'Bright Smile',
+      },
+    });
+
+    expect(result).toMatchObject({ queued: true, languageCode: 'en' });
+    expect(repository.outboundMessages[0]?.content).toBe(
+      'Hi Anna Reed, you are booked for Cleaning on Tuesday, April 28, 2026 at 10:00 AM at Bright Smile.',
+    );
   });
 
   it('requires every variable declared by the template definition', async () => {
@@ -152,6 +183,7 @@ describe('WhatsAppTemplateMessageService', () => {
       conversationId: 'conversation_1',
       recipientIdentifier: '393331112233',
       templateKey: 'appointment_reminder_1h',
+      languageCode: 'it',
       idempotencyKey: 'appointment_123:reminder_1h',
       variables: {
         customerName: 'Mario Rossi',

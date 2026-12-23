@@ -59,6 +59,29 @@ describe('AppointmentNotificationService', () => {
     });
   });
 
+  it('writes the date and picks the template in the language of the business', async () => {
+    const repository = new FakeAppointmentNotificationRepository([
+      appointmentContext({ locale: 'en-GB', serviceName: null }),
+    ]);
+    const templates = new FakeTemplateMessageEnqueuer();
+    const service = new AppointmentNotificationService(repository, templates);
+
+    await service.enqueueNotification({
+      tenantId: 'tenant_1',
+      appointmentId: 'appointment_1',
+      kind: 'confirmation',
+      now,
+    });
+
+    expect(templates.calls[0]).toMatchObject({
+      languageCode: 'en',
+      variables: { serviceName: 'appointment' },
+    });
+    expect(templates.calls[0]?.variables.scheduledAt).toMatch(
+      /^Saturday,? 25 April 2026 at 12:00$/,
+    );
+  });
+
   it('processes due 1h and 24h reminders', async () => {
     const repository = new FakeAppointmentNotificationRepository([
       appointmentContext({ appointmentId: 'appointment_1' }),
@@ -208,6 +231,7 @@ function appointmentContext(
     status: 'confirmed',
     studioName: 'Studio Ambrogio',
     timezone: 'Europe/Rome',
+    locale: 'it-IT',
     ...overrides,
   };
 }

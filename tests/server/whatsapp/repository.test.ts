@@ -341,10 +341,10 @@ describe('SupabaseWhatsAppWebhookRepository.getTenantMessagingConfig', () => {
 
     // Assert: i default sono cablati nel repository
     expect(config).toEqual({
-      assistantName: 'Ambrogio',
+      assistantName: 'Ava',
       aiDisclosureEnabled: true,
       autoReplyEnabled: false,
-      defaultLocale: 'it-IT',
+      defaultLocale: 'en-US',
     });
   });
 });

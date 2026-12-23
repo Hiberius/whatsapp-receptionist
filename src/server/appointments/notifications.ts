@@ -1,5 +1,13 @@
 import { AppError } from '@/lib/errors/app-error';
+import {
+  DEFAULT_LANGUAGE,
+  DEFAULT_LOCALE,
+  DEFAULT_TIMEZONE,
+  languageFromLocale,
+} from '@/lib/i18n/language';
+import { logger } from '@/lib/logging/logger';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
+import { messagesFor } from '@/server/messages';
 import {
   createWhatsAppTemplateMessageService,
   type EnqueueTemplateMessageResult,
@@ -27,6 +35,7 @@ export type AppointmentNotificationContext = {
   status: 'confirmed' | 'cancelled' | 'completed' | 'no_show';
   studioName: string;
   timezone: string;
+  locale: string;
 };
 
 export type DueAppointmentReminder = {
@@ -104,11 +113,13 @@ type AppointmentRow = {
 };
 
 type TenantRow = {
+  name: string;
   timezone: string;
 };
 
 type TenantConfigRow = {
   studio_name: string;
+  default_locale: string | null;
 };
 
 type DueReminderRow = {
@@ -178,6 +189,7 @@ export class AppointmentNotificationService {
       recipientIdentifier,
       templateKey: templateKeyForNotification(input.kind),
       variables: variablesForAppointment(context),
+      languageCode: templateLanguageCode(context.locale),
       idempotencyKey: notificationIdempotencyKey(input),
       createdAt: input.now ?? new Date(),
       metadata: {
@@ -236,7 +248,16 @@ export class AppointmentNotificationService {
 
         result.queuedReminders += queued.queued ? 1 : 0;
         result.skippedReminders += queued.queued ? 0 : 1;
-      } catch {
+      } catch (error) {
+        logger.error(
+          {
+            err: error,
+            tenantId: reminder.tenantId,
+            appointmentId: reminder.appointmentId,
+            kind: reminder.kind,
+          },
+          'Appointment reminder could not be queued',
+        );
         result.failedReminders += 1;
       }
     }
@@ -279,7 +300,7 @@ export class SupabaseAppointmentNotificationRepository implements AppointmentNot
 
     const tenant = await this.supabase
       .from('tenants')
-      .select('timezone')
+      .select('name, timezone')
       .eq('id', input.tenantId)
       .single();
 
@@ -289,7 +310,7 @@ export class SupabaseAppointmentNotificationRepository implements AppointmentNot
 
     const config = await this.supabase
       .from('tenant_config')
-      .select('studio_name')
+      .select('studio_name, default_locale')
       .eq('tenant_id', input.tenantId)
       .maybeSingle();
 
@@ -311,8 +332,9 @@ export class SupabaseAppointmentNotificationRepository implements AppointmentNot
       scheduledAt: new Date(row.scheduled_at),
       serviceName: row.service_type,
       status: row.status,
-      studioName: configRow?.studio_name ?? 'lo studio',
+      studioName: configRow?.studio_name ?? tenantRow.name,
       timezone: tenantRow.timezone,
+      locale: configRow?.default_locale || DEFAULT_LOCALE,
     };
   }
 
@@ -473,18 +495,26 @@ function queuedAtColumnForNotification(
 function variablesForAppointment(context: AppointmentNotificationContext): Record<string, string> {
   return {
     customerName: context.customerName,
-    serviceName: context.serviceName ?? 'appuntamento',
-    scheduledAt: formatAppointmentDate(context.scheduledAt, context.timezone),
+    serviceName:
+      context.serviceName ?? messagesFor(languageFromLocale(context.locale)).booking.appointment,
+    scheduledAt: formatAppointmentDate(context),
     studioName: context.studioName,
   };
 }
 
-function formatAppointmentDate(date: Date, timezone: string): string {
-  return new Intl.DateTimeFormat('it-IT', {
+function formatAppointmentDate(
+  context: Pick<AppointmentNotificationContext, 'scheduledAt' | 'timezone' | 'locale'>,
+): string {
+  return new Intl.DateTimeFormat(context.locale, {
     dateStyle: 'full',
     timeStyle: 'short',
-    timeZone: timezone || 'Europe/Rome',
-  }).format(date);
+    timeZone: context.timezone || DEFAULT_TIMEZONE,
+  }).format(context.scheduledAt);
+}
+
+/** "en-GB" asks Meta for the "en" template. */
+function templateLanguageCode(locale: string): string {
+  return locale.split(/[-_]/)[0]?.toLowerCase() || DEFAULT_LANGUAGE;
 }
 
 function isValidAppointmentStatusForNotification(

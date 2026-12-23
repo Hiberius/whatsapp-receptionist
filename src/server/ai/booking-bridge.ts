@@ -1,153 +1,91 @@
-import { AppError } from '@/lib/errors/app-error';
-import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import {
+  detectLanguage,
+  formattingLocale,
+  languageFromLocale,
+  type SupportedLanguage,
+} from '@/lib/i18n/language';
+import {
+  hasTimingPreference,
+  mergeBookingRequests,
   RuleBasedBookingRequestExtractor,
-  filterSlotsByBookingRequest,
   type BookingRequestExtractor,
   type StructuredBookingRequest,
 } from '@/server/ai/booking-extractor';
 import {
+  describesAppointment,
+  matchingAppointments,
+} from '@/server/ai/booking-flow/appointment-lookup';
+import type { CustomerAnswer } from '@/server/ai/booking-flow/customer-answer';
+import {
+  appointmentLabel,
+  appointmentList,
+  formatWhen,
+  numberedList,
+  slotList,
+} from '@/server/ai/booking-flow/format';
+import { SupabaseBookingBridgeRepository } from '@/server/ai/booking-flow/repository';
+import { readRescheduleRequest } from '@/server/ai/booking-flow/reschedule-request';
+import { matchService } from '@/server/ai/booking-flow/service-match';
+import { findSlotsToPropose } from '@/server/ai/booking-flow/slots';
+import {
+  restoreBookingRequest,
+  storeBookingRequest,
+  type BookingStateOf,
+  type ConversationBookingState,
+  type PendingAppointmentReference,
+  type PendingBookingSlot,
+} from '@/server/ai/booking-flow/state';
+import {
+  bridgeMetadata,
+  changesAppointment,
+  changesExistingAppointment,
+  conversationKey,
+  describeRequest,
+  isConflict,
+  isSideQuestion,
+  notHandled,
+  pickAppointment,
+  pickSlot,
+  questionFor,
+  readAnswer,
+  reply,
+  withConfirmation,
+  type FlowReply,
+  type StateDraft,
+  type Turn,
+} from '@/server/ai/booking-flow/turn';
+import type {
+  BookingBridgeInput,
+  BookingBridgeReply,
+  BookingBridgeRepository,
+  BookingServiceOption,
+} from '@/server/ai/booking-flow/types';
+import {
   createAppointmentBookingService,
   type AppointmentBookingService,
-  type BookingSlot,
-  type ChangeAppointmentResult,
-  type RescheduleAppointmentInput,
-  type CancelAppointmentInput,
 } from '@/server/appointments/booking';
-import type { IntentCategory } from '@/server/ai/intent-router';
+import { messagesFor } from '@/server/messages';
 
-export type BookingBridgeInput = {
-  tenantId: string;
-  conversationId: string;
-  customerIdentifier: string;
-  customerName: string | null;
-  text: string;
-  occurredAt: Date;
-  intent?: IntentCategory;
-};
+export type { ConversationBookingState } from '@/server/ai/booking-flow/state';
+export type {
+  BookingBridgeInput,
+  BookingBridgeReply,
+  BookingBridgeRepository,
+  BookingServiceOption,
+  CustomerAppointmentForBridge,
+} from '@/server/ai/booking-flow/types';
 
-export type BookingBridgeReply = {
-  handled: boolean;
-  replyText: string | null;
-  metadata: Record<string, unknown>;
-};
+const STATE_TTL_MS = 30 * 60_000;
+const APPOINTMENT_LOOKBACK_MS = 15 * 60_000;
+const APPOINTMENT_LOOKAHEAD_MS = 90 * 24 * 60 * 60_000;
+const MAX_LISTED_SERVICES = 10;
+const MAX_LISTED_APPOINTMENTS = 5;
 
-export type BookingServiceOption = {
-  id: string;
-  name: string;
-  durationMinutes: number;
-  priceCents: number | null;
-};
-
-export type PendingBookingSlot = {
-  serviceId: string;
-  serviceName: string;
-  start: string;
-  end: string;
-  durationMinutes: number;
-  timezone: string;
-};
-
-export type PendingAppointmentReference = {
-  appointmentId: string;
-  serviceId: string | null;
-  serviceName: string | null;
-  customerName: string | null;
-  scheduledAt: string;
-  durationMinutes: number;
-  timezone: string;
-};
-
-export type ConversationBookingState =
-  | {
-      status: 'slots_proposed';
-      serviceId: string;
-      serviceName: string;
-      slots: PendingBookingSlot[];
-      proposedAt: string;
-      expiresAt: string;
-    }
-  | {
-      status: 'reschedule_appointment_selection';
-      appointments: PendingAppointmentReference[];
-      request: Record<string, unknown>;
-      proposedAt: string;
-      expiresAt: string;
-    }
-  | {
-      status: 'reschedule_date_requested';
-      appointment: PendingAppointmentReference;
-      proposedAt: string;
-      expiresAt: string;
-    }
-  | {
-      status: 'reschedule_slots_proposed';
-      appointment: PendingAppointmentReference;
-      slots: PendingBookingSlot[];
-      request: Record<string, unknown>;
-      proposedAt: string;
-      expiresAt: string;
-    }
-  | {
-      status: 'cancellation_selection';
-      appointments: PendingAppointmentReference[];
-      proposedAt: string;
-      expiresAt: string;
-    };
-
-export type CustomerAppointmentForBridge = {
-  appointmentId: string;
-  serviceId: string | null;
-  serviceName: string | null;
-  customerName: string | null;
-  scheduledAt: Date;
-  durationMinutes: number;
-};
-
-export type BookingBridgeRepository = {
-  getTenantTimezone(tenantId: string): Promise<string>;
-  listActiveServices(tenantId: string): Promise<BookingServiceOption[]>;
-  getConversationBookingState(input: {
-    tenantId: string;
-    conversationId: string;
-  }): Promise<ConversationBookingState | null>;
-  saveConversationBookingState(input: {
-    tenantId: string;
-    conversationId: string;
-    state: ConversationBookingState;
-  }): Promise<void>;
-  clearConversationBookingState(input: { tenantId: string; conversationId: string }): Promise<void>;
-  listCustomerAppointments(input: {
-    tenantId: string;
-    customerIdentifier: string;
-    from: Date;
-    to: Date;
-    limit: number;
-  }): Promise<CustomerAppointmentForBridge[]>;
-};
-
-type ServiceRow = {
-  id: string;
-  name: string;
-  duration_minutes: number;
-  price_cents: number | null;
-};
-
-type AppointmentRow = {
-  id: string;
-  service_id: string | null;
-  service_type: string | null;
-  customer_name: string | null;
-  scheduled_at: string;
-  duration_minutes: number;
-};
-
-type ConversationMetadataRow = {
-  metadata: unknown;
-};
-
-const bookingMetadataKey = 'ambrogioBooking';
-
+/**
+ * Books, moves and cancels appointments over several messages. It never asks a
+ * model: every time it offers comes from the calendar, and every change is
+ * something the customer picked.
+ */
 export class BookingBridgeService {
   constructor(
     private readonly repository: BookingBridgeRepository,
@@ -156,172 +94,251 @@ export class BookingBridgeService {
   ) {}
 
   async createBookingReply(input: BookingBridgeInput): Promise<BookingBridgeReply> {
-    const timezone = await this.repository.getTenantTimezone(input.tenantId);
-    const extracted = await this.extractor.extract({
-      text: input.text,
-      now: input.occurredAt,
+    const [timezone, state] = await Promise.all([
+      this.repository.getTenantTimezone(input.tenantId),
+      this.repository.getConversationBookingState(conversationKey(input)),
+    ]);
+    const language =
+      detectLanguage(input.text) ?? state?.language ?? languageFromLocale(input.locale);
+    const turn: Turn = {
+      input,
       timezone,
-    });
-    const state = await this.repository.getConversationBookingState({
-      tenantId: input.tenantId,
-      conversationId: input.conversationId,
-    });
+      language,
+      locale: formattingLocale(language, input.locale),
+      messages: messagesFor(language),
+      request: await this.extract(input, timezone, language, input.text),
+    };
+    const reply = state ? await this.continueFlow(turn, state) : await this.startFlow(turn);
 
-    if (state) {
-      return this.handleConversationState(input, timezone, extracted, state);
+    return { ...reply, language };
+  }
+
+  private async startFlow(turn: Turn): Promise<FlowReply> {
+    switch (turn.input.intent) {
+      case 'reschedule_request':
+        return this.startReschedule(turn);
+      case 'cancellation_request':
+        return this.startCancellation(turn);
+      case 'booking_request':
+      case undefined:
+        return this.startBooking(turn);
+      default:
+        return notHandled;
+    }
+  }
+
+  private async continueFlow(turn: Turn, state: ConversationBookingState): Promise<FlowReply> {
+    if (new Date(state.expiresAt).getTime() < turn.input.occurredAt.getTime()) {
+      return this.resumeAfterExpiry(turn, state);
     }
 
-    if (input.intent === 'reschedule_request') {
-      return this.startRescheduleFlow(input, timezone, extracted);
+    // The customer can ask about prices or for a person at any point: the
+    // booking waits, and the next message can still pick a time.
+    if (turn.input.intent === 'human_handoff') {
+      return notHandled;
     }
 
-    if (input.intent === 'cancellation_request') {
-      return this.startCancellationFlow(input, timezone, extracted);
+    switch (state.status) {
+      case 'service_requested':
+        return this.continueWithService(turn, state);
+      case 'slots_proposed':
+        return this.continueWithSlots(turn, state);
+      case 'reschedule_appointment_selection':
+        return this.continueWithRescheduleSelection(turn, state);
+      case 'reschedule_date_requested':
+        return this.continueWithRescheduleDate(turn, state);
+      case 'reschedule_slots_proposed':
+        return this.continueWithRescheduleSlots(turn, state);
+      case 'cancellation_selection':
+        return this.continueWithCancellationSelection(turn, state);
+    }
+  }
+
+  /** Only an answer to the old list deserves "that expired". Anything else starts fresh. */
+  private async resumeAfterExpiry(turn: Turn, state: ConversationBookingState): Promise<FlowReply> {
+    await this.clearState(turn);
+    const answer = readAnswer(turn, questionFor(state.status));
+
+    if (answer.kind !== 'number' && answer.kind !== 'yes') {
+      return this.startFlow(turn);
     }
 
-    if (input.intent && input.intent !== 'booking_request') {
-      return {
-        handled: false,
-        replyText: null,
-        metadata: {},
-      };
-    }
+    return state.status === 'slots_proposed'
+      ? reply(turn.messages.booking.slotsExpired, 'slot_state_expired')
+      : reply(turn.messages.booking.choiceExpired, 'conversation_state_expired', {
+          previousStatus: state.status,
+        });
+  }
 
-    const services = await this.repository.listActiveServices(input.tenantId);
+  // ---------- New booking ----------
+
+  private async startBooking(turn: Turn): Promise<FlowReply> {
+    const services = await this.repository.listActiveServices(turn.input.tenantId);
 
     if (services.length === 0) {
       return {
-        handled: true,
-        replyText:
-          'Posso aiutarti a prenotare, ma lo studio non ha ancora configurato i servizi. Segno la richiesta al team.',
-        metadata: {
-          bookingBridge: {
-            action: 'no_services_configured',
-          },
-        },
+        ...reply(turn.messages.booking.noServices, 'no_services_configured'),
+        handoffReason: 'The customer wants to book, but no services are set up.',
       };
     }
 
-    const selectedService = selectServiceFromText(input.text, services, extracted.serviceQuery);
+    const service =
+      matchService(turn.input.text, services, turn.request.serviceQuery) ??
+      (services.length === 1 ? services[0] : null);
 
-    if (!selectedService && services.length > 1) {
-      return {
-        handled: true,
-        replyText: `Certo, ti aiuto a prenotare. Quale servizio ti interessa?\n\n${services
-          .slice(0, 6)
-          .map((service, index) => `${index + 1}. ${service.name}`)
-          .join('\n')}`,
-        metadata: {
-          bookingBridge: {
-            action: 'service_clarification_requested',
-            serviceCount: services.length,
-          },
-        },
-      };
-    }
+    return service
+      ? this.proposeSlots(turn, service, turn.request)
+      : this.askForService(turn, services, turn.request);
+  }
 
-    const service = selectedService ?? services[0];
-
-    if (!service) {
-      throw new AppError('internal', 'Booking service selection failed', {
-        expose: false,
-      });
-    }
-
-    const availabilityWindow = availabilityWindowForRequest(extracted, input.occurredAt);
-    const rawSlots = await this.bookingService.getAvailableSlots({
-      tenantId: input.tenantId,
-      serviceId: service.id,
-      from: availabilityWindow.from,
-      to: availabilityWindow.to,
-      now: input.occurredAt,
-      maxSlots: shouldOverfetchForTimePreference(extracted) ? 20 : 3,
+  private async askForService(
+    turn: Turn,
+    services: readonly BookingServiceOption[],
+    request: StructuredBookingRequest,
+  ): Promise<FlowReply> {
+    const listed = services.slice(0, MAX_LISTED_SERVICES).map(({ id, name }) => ({ id, name }));
+    await this.saveState(turn, {
+      status: 'service_requested',
+      services: listed,
+      request: storeBookingRequest(request),
     });
-    const slots = filterSlotsByBookingRequest(rawSlots, extracted).slice(0, 3);
 
-    if (slots.length === 0) {
-      await this.repository.clearConversationBookingState({
-        tenantId: input.tenantId,
-        conversationId: input.conversationId,
-      });
+    return reply(
+      turn.messages.booking.whichService(numberedList(listed.map(({ name }) => name))),
+      'service_clarification_requested',
+      { serviceCount: services.length },
+    );
+  }
 
-      return {
-        handled: true,
-        replyText: `Ho controllato ${service.name}, ma non vedo slot liberi nei prossimi giorni. Segno la richiesta al team cosi puo' proporti un orario manualmente.`,
-        metadata: {
-          bookingBridge: {
-            action: 'no_slots_available',
-            serviceId: service.id,
-            request: serializeStructuredBookingRequest(extracted),
-          },
-        },
-      };
+  private async continueWithService(
+    turn: Turn,
+    state: BookingStateOf<'service_requested'>,
+  ): Promise<FlowReply> {
+    const answer = readAnswer(turn, 'pick');
+    const request = mergeBookingRequests(
+      restoreBookingRequest(state.request),
+      turn.request,
+      turn.timezone,
+    );
+    const listed = answer.kind === 'number' ? state.services[answer.value - 1] : undefined;
+
+    if (listed) {
+      return this.proposeSlots(turn, listed, restoreBookingRequest(state.request) ?? turn.request);
     }
 
-    const pendingSlots = slots.map(toPendingSlot);
-    const nextState: ConversationBookingState = {
+    if (answer.kind === 'drop') {
+      return this.dropFlow(turn);
+    }
+
+    if (changesExistingAppointment(turn)) {
+      return this.startFlow(turn);
+    }
+
+    const services = await this.repository.listActiveServices(turn.input.tenantId);
+    const named = matchService(turn.input.text, services, turn.request.serviceQuery);
+
+    if (named && !isSideQuestion(turn)) {
+      return this.proposeSlots(turn, named, request);
+    }
+
+    return hasTimingPreference(turn.request) || turn.input.intent === 'booking_request'
+      ? this.askForService(turn, services, request)
+      : notHandled;
+  }
+
+  private async proposeSlots(
+    turn: Turn,
+    service: { id: string; name: string },
+    request: StructuredBookingRequest,
+  ): Promise<FlowReply> {
+    const slots = await findSlotsToPropose({
+      bookingService: this.bookingService,
+      tenantId: turn.input.tenantId,
+      serviceId: service.id,
+      request,
+      now: turn.input.occurredAt,
+    });
+    await this.saveState(turn, {
       status: 'slots_proposed',
       serviceId: service.id,
       serviceName: service.name,
-      slots: pendingSlots,
-      proposedAt: input.occurredAt.toISOString(),
-      expiresAt: addMinutes(input.occurredAt, 30).toISOString(),
-    };
-
-    await this.repository.saveConversationBookingState({
-      tenantId: input.tenantId,
-      conversationId: input.conversationId,
-      state: nextState,
+      slots,
+      request: storeBookingRequest(request),
     });
+    const details = { serviceId: service.id, request: describeRequest(request) };
 
-    return {
-      handled: true,
-      replyText: `Ho trovato questi slot per ${service.name}:\n\n${formatSlotList(
-        pendingSlots,
-      )}\n\nRispondimi con "confermo 1", "confermo 2" o "confermo 3".`,
-      metadata: {
-        bookingBridge: {
-          action: 'slots_proposed',
-          serviceId: service.id,
-          slots: pendingSlots,
-          request: serializeStructuredBookingRequest(extracted),
-        },
-      },
-    };
+    if (slots.length === 0) {
+      return reply(turn.messages.booking.noSlots(service.name), 'no_slots_available', details);
+    }
+
+    return reply(
+      turn.messages.booking.slots(service.name, slotList(slots, turn.locale), slots.length),
+      'slots_proposed',
+      { ...details, slots },
+    );
   }
 
-  private async confirmProposedSlot(
-    input: BookingBridgeInput,
-    state: Extract<ConversationBookingState, { status: 'slots_proposed' }>,
-    selectedSlotIndex: number,
-  ): Promise<BookingBridgeReply> {
-    if (new Date(state.expiresAt).getTime() < input.occurredAt.getTime()) {
-      await this.repository.clearConversationBookingState({
-        tenantId: input.tenantId,
-        conversationId: input.conversationId,
-      });
+  private async continueWithSlots(
+    turn: Turn,
+    state: BookingStateOf<'slots_proposed'>,
+  ): Promise<FlowReply> {
+    const { booking } = turn.messages;
+    const answer = readAnswer(turn, 'pick');
+    const slot = pickSlot(turn, answer, state.slots);
 
-      return {
-        handled: true,
-        replyText:
-          'Quegli slot sono scaduti. Ricontrollo la disponibilita: scrivimi di nuovo quale servizio vuoi prenotare.',
-        metadata: {
-          bookingBridge: {
-            action: 'slot_state_expired',
-          },
-        },
-      };
+    if (slot) {
+      return this.bookSlot(turn, state, slot);
     }
 
-    const slot = state.slots[selectedSlotIndex];
-
-    if (!slot) {
-      return {
-        handled: false,
-        replyText: null,
-        metadata: {},
-      };
+    if (changesExistingAppointment(turn)) {
+      return this.startFlow(turn);
     }
+
+    if (answer.kind === 'drop' || turn.input.intent === 'cancellation_request') {
+      return this.dropFlow(turn);
+    }
+
+    if (isSideQuestion(turn)) {
+      return notHandled;
+    }
+
+    const services = await this.repository.listActiveServices(turn.input.tenantId);
+    const named = matchService(turn.input.text, services, turn.request.serviceQuery);
+    const service = named ?? { id: state.serviceId, name: state.serviceName };
+
+    if (hasTimingPreference(turn.request) || service.id !== state.serviceId) {
+      const previous = restoreBookingRequest(state.request);
+
+      return this.proposeSlots(
+        turn,
+        service,
+        mergeBookingRequests(previous, turn.request, turn.timezone),
+      );
+    }
+
+    if (answer.kind === 'no' || turn.input.intent === 'reschedule_request') {
+      return reply(booking.askOtherDay, 'other_day_requested', { serviceId: state.serviceId });
+    }
+
+    if (answer.kind === 'none' && turn.input.intent !== 'booking_request') {
+      return notHandled;
+    }
+
+    return state.slots.length === 0
+      ? reply(booking.askOtherDay, 'other_day_requested', { serviceId: state.serviceId })
+      : reply(
+          booking.slots(state.serviceName, slotList(state.slots, turn.locale), state.slots.length),
+          'slots_repeated',
+          { serviceId: state.serviceId },
+        );
+  }
+
+  private async bookSlot(
+    turn: Turn,
+    state: BookingStateOf<'slots_proposed'>,
+    slot: PendingBookingSlot,
+  ): Promise<FlowReply> {
+    const { input, messages } = turn;
 
     try {
       const appointment = await this.bookingService.createAppointment({
@@ -329,7 +346,10 @@ export class BookingBridgeService {
         serviceId: slot.serviceId,
         conversationId: input.conversationId,
         customerIdentifier: input.customerIdentifier,
-        customerName: input.customerName?.trim() || 'Cliente WhatsApp',
+        customerName:
+          turn.request.customerName ??
+          state.request?.customerName ??
+          (input.customerName?.trim() || messages.booking.customerPlaceholder),
         customerPhone: input.customerIdentifier,
         scheduledAt: new Date(slot.start),
         durationMinutes: slot.durationMinutes,
@@ -338,758 +358,444 @@ export class BookingBridgeService {
         requireCalendarSync: false,
         sendConfirmation: true,
       });
+      await this.clearState(turn);
 
-      await this.repository.clearConversationBookingState({
-        tenantId: input.tenantId,
-        conversationId: input.conversationId,
-      });
-
-      return {
-        handled: true,
-        replyText: `Perfetto, ho prenotato ${slot.serviceName} per ${formatSlotStart(
-          slot,
-        )}. Riceverai anche la conferma WhatsApp dello studio.`,
-        metadata: {
-          bookingBridge: {
-            action: 'appointment_created',
-            appointmentId: appointment.appointmentId,
-            serviceId: slot.serviceId,
-            slot,
-          },
-        },
-      };
+      return reply(
+        withConfirmation(
+          messages.booking.booked(
+            slot.serviceName,
+            formatWhen(slot.start, slot.timezone, turn.locale),
+          ),
+          appointment.confirmationQueued,
+          messages,
+        ),
+        'appointment_created',
+        { appointmentId: appointment.appointmentId, serviceId: slot.serviceId, slot },
+      );
     } catch (error) {
-      if (error instanceof AppError && error.code === 'conflict') {
-        await this.repository.clearConversationBookingState({
-          tenantId: input.tenantId,
-          conversationId: input.conversationId,
-        });
-
-        return {
-          handled: true,
-          replyText:
-            'Mi spiace, quello slot non risulta piu disponibile. Scrivimi di nuovo il servizio e controllo altri orari.',
-          metadata: {
-            bookingBridge: {
-              action: 'slot_conflict',
-              serviceId: slot.serviceId,
-            },
-          },
-        };
+      if (!isConflict(error)) {
+        throw error;
       }
 
-      throw error;
+      await this.clearState(turn);
+
+      return reply(messages.booking.slotTaken, 'slot_conflict', { serviceId: slot.serviceId });
     }
   }
 
-  private async handleConversationState(
-    input: BookingBridgeInput,
-    timezone: string,
-    extracted: StructuredBookingRequest,
-    state: ConversationBookingState,
-  ): Promise<BookingBridgeReply> {
-    if (new Date(state.expiresAt).getTime() < input.occurredAt.getTime()) {
-      await this.repository.clearConversationBookingState({
-        tenantId: input.tenantId,
-        conversationId: input.conversationId,
-      });
+  // ---------- Moving an appointment ----------
 
-      return {
-        handled: true,
-        replyText:
-          state.status === 'slots_proposed'
-            ? 'Quegli slot sono scaduti. Ricontrollo la disponibilita: scrivimi di nuovo quale servizio vuoi prenotare.'
-            : 'La scelta precedente e scaduta. Scrivimi di nuovo cosa vuoi fare e ricontrollo tutto.',
-        metadata: {
-          bookingBridge: {
-            action:
-              state.status === 'slots_proposed'
-                ? 'slot_state_expired'
-                : 'conversation_state_expired',
-            previousStatus: state.status,
-          },
-        },
-      };
-    }
-
-    if (state.status === 'slots_proposed') {
-      const selectedSlotIndex = selectProposedSlotIndex(input.text, state);
-
-      return selectedSlotIndex === null
-        ? {
-            handled: false,
-            replyText: null,
-            metadata: {},
-          }
-        : this.confirmProposedSlot(input, state, selectedSlotIndex);
-    }
-
-    if (state.status === 'reschedule_appointment_selection') {
-      const selectedIndex = selectNumberedOptionIndex(input.text, state.appointments.length);
-
-      if (selectedIndex === null) {
-        return {
-          handled: true,
-          replyText: 'Dimmi il numero dell appuntamento che vuoi spostare, per esempio "sposta 1".',
-          metadata: {
-            bookingBridge: {
-              action: 'reschedule_appointment_selection_repeated',
-            },
-          },
-        };
-      }
-
-      const appointment = state.appointments[selectedIndex];
-
-      if (!appointment) {
-        return {
-          handled: false,
-          replyText: null,
-          metadata: {},
-        };
-      }
-
-      return this.prepareRescheduleSlots(input, timezone, extracted, appointment);
-    }
-
-    if (state.status === 'reschedule_date_requested') {
-      return this.prepareRescheduleSlots(input, timezone, extracted, state.appointment);
-    }
-
-    if (state.status === 'reschedule_slots_proposed') {
-      const selectedSlotIndex = selectProposedSlotIndex(input.text, {
-        status: 'slots_proposed',
-        serviceId: state.appointment.serviceId ?? '',
-        serviceName: state.appointment.serviceName ?? 'appuntamento',
-        slots: state.slots,
-        proposedAt: state.proposedAt,
-        expiresAt: state.expiresAt,
-      });
-
-      if (selectedSlotIndex === null) {
-        return {
-          handled: true,
-          replyText: 'Dimmi quale nuovo slot vuoi confermare, per esempio "confermo 1".',
-          metadata: {
-            bookingBridge: {
-              action: 'reschedule_slot_selection_repeated',
-            },
-          },
-        };
-      }
-
-      return this.confirmRescheduleSlot(input, state, selectedSlotIndex);
-    }
-
-    const selectedIndex = selectNumberedOptionIndex(input.text, state.appointments.length);
-
-    if (selectedIndex === null) {
-      return {
-        handled: true,
-        replyText: 'Dimmi il numero dell appuntamento che vuoi annullare, per esempio "annulla 1".',
-        metadata: {
-          bookingBridge: {
-            action: 'cancellation_selection_repeated',
-          },
-        },
-      };
-    }
-
-    const appointment = state.appointments[selectedIndex];
+  private async startReschedule(turn: Turn): Promise<FlowReply> {
+    const { lookup, target } = await readRescheduleRequest({
+      text: turn.input.text,
+      language: turn.language,
+      request: turn.request,
+      extract: (text) => this.extract(turn.input, turn.timezone, turn.language, text),
+    });
+    const { matches, isExact } = await this.findAppointments(turn, lookup);
+    const [appointment, ...others] = matches;
 
     if (!appointment) {
-      return {
-        handled: false,
-        replyText: null,
-        metadata: {},
-      };
+      return this.appointmentNotFound(turn, 'reschedule_no_appointments_found');
     }
 
-    return this.cancelSelectedAppointment(input, appointment);
-  }
-
-  private async startRescheduleFlow(
-    input: BookingBridgeInput,
-    timezone: string,
-    extracted: StructuredBookingRequest,
-  ): Promise<BookingBridgeReply> {
-    const rescheduleRequest = await this.prepareRescheduleRequests({
-      input,
-      timezone,
-      extracted,
-    });
-    const appointments = await this.findCustomerAppointments({
-      input,
-      extracted: rescheduleRequest.lookupRequest,
-      timezone,
-    });
-
-    if (appointments.length === 0) {
-      return {
-        handled: true,
-        replyText:
-          'Non trovo appuntamenti futuri collegati a questo numero. Mandami giorno e orario dell appuntamento che vuoi spostare, cosi lo faccio verificare dal team.',
-        metadata: {
-          bookingBridge: {
-            action: 'reschedule_no_appointments_found',
-            request: serializeStructuredBookingRequest(rescheduleRequest.lookupRequest),
-          },
-        },
-      };
-    }
-
-    if (appointments.length > 1) {
-      const state: ConversationBookingState = {
+    if (others.length > 0 || !isExact) {
+      await this.saveState(turn, {
         status: 'reschedule_appointment_selection',
-        appointments,
-        request: serializeStructuredBookingRequest(extracted),
-        proposedAt: input.occurredAt.toISOString(),
-        expiresAt: addMinutes(input.occurredAt, 30).toISOString(),
-      };
-      await this.repository.saveConversationBookingState({
-        tenantId: input.tenantId,
-        conversationId: input.conversationId,
-        state,
+        appointments: matches,
+        request: target ? storeBookingRequest(target) : null,
       });
+      const list = appointmentList(matches, turn.messages, turn.locale);
 
-      return {
-        handled: true,
-        replyText: `Ho trovato piu appuntamenti. Quale vuoi spostare?\n\n${formatAppointmentList(
-          appointments,
-        )}`,
-        metadata: {
-          bookingBridge: {
-            action: 'reschedule_appointment_selection_requested',
-            appointmentCount: appointments.length,
-          },
-        },
-      };
+      return reply(
+        isExact
+          ? turn.messages.reschedule.whichAppointment(list)
+          : turn.messages.appointmentMismatch(list),
+        'reschedule_appointment_selection_requested',
+        { appointmentCount: matches.length },
+      );
     }
 
-    const appointment = appointments[0];
-
-    if (!appointment) {
-      throw new AppError('internal', 'Appointment selection failed', {
-        expose: false,
-      });
+    if (target) {
+      return this.proposeRescheduleSlots(turn, appointment, target);
     }
 
-    if (!rescheduleRequest.hasTargetPreference) {
-      const state: ConversationBookingState = {
-        status: 'reschedule_date_requested',
-        appointment,
-        proposedAt: input.occurredAt.toISOString(),
-        expiresAt: addMinutes(input.occurredAt, 30).toISOString(),
-      };
-      await this.repository.saveConversationBookingState({
-        tenantId: input.tenantId,
-        conversationId: input.conversationId,
-        state,
-      });
-
-      return {
-        handled: true,
-        replyText: `Ho trovato ${formatAppointmentStart(
-          appointment,
-        )}. Per quale giorno o fascia oraria vuoi spostarlo?`,
-        metadata: {
-          bookingBridge: {
-            action: 'reschedule_date_requested',
-            appointmentId: appointment.appointmentId,
-            appointmentLookup: appointmentLookupMetadata(rescheduleRequest.lookupRequest),
-          },
-        },
-      };
-    }
-
-    return this.prepareRescheduleSlots(
-      input,
-      timezone,
-      rescheduleRequest.targetRequest,
+    return this.askForNewDay(
+      turn,
       appointment,
+      turn.messages.reschedule.whichDay(appointmentLabel(appointment, turn.messages, turn.locale)),
     );
   }
 
-  private async prepareRescheduleRequests(input: {
-    input: BookingBridgeInput;
-    timezone: string;
-    extracted: StructuredBookingRequest;
-  }): Promise<{
-    lookupRequest: StructuredBookingRequest;
-    targetRequest: StructuredBookingRequest;
-    hasTargetPreference: boolean;
-  }> {
-    const sourceTarget = splitSourceAndTargetDateReference(input.input.text);
+  private async continueWithRescheduleSelection(
+    turn: Turn,
+    state: BookingStateOf<'reschedule_appointment_selection'>,
+  ): Promise<FlowReply> {
+    const answer = readAnswer(turn, 'move');
+    const appointment = pickAppointment(turn, answer, state.appointments);
 
-    if (sourceTarget) {
-      const [sourceRequest, targetRequest] = await Promise.all([
-        this.extractor.extract({
-          text: sourceTarget.sourceText,
-          now: input.input.occurredAt,
-          timezone: input.timezone,
-        }),
-        this.extractor.extract({
-          text: sourceTarget.targetText,
-          now: input.input.occurredAt,
-          timezone: input.timezone,
-        }),
-      ]);
+    if (appointment) {
+      const target = restoreBookingRequest(state.request);
 
-      return {
-        lookupRequest: mergeLookupContext(sourceRequest, input.extracted),
-        targetRequest: mergeTargetContext(targetRequest, input.extracted),
-        hasTargetPreference: hasRescheduleTargetPreference(targetRequest),
-      };
+      return target
+        ? this.proposeRescheduleSlots(turn, appointment, target)
+        : this.askForNewDay(turn, appointment, turn.messages.reschedule.askNewDay);
     }
 
-    const lookupRequest = appointmentLookupRequestForReschedule(input.input.text, input.extracted);
-
-    return {
-      lookupRequest,
-      targetRequest: input.extracted,
-      hasTargetPreference: shouldPrepareRescheduleSlots(input.input.text, input.extracted),
-    };
+    return this.leaveSelection(turn, answer, {
+      question: turn.messages.reschedule.pickAppointment,
+      action: 'reschedule_appointment_selection_repeated',
+      ownIntent: 'reschedule_request',
+    });
   }
 
-  private async prepareRescheduleSlots(
-    input: BookingBridgeInput,
-    timezone: string,
-    extracted: StructuredBookingRequest,
+  private async continueWithRescheduleDate(
+    turn: Turn,
+    state: BookingStateOf<'reschedule_date_requested'>,
+  ): Promise<FlowReply> {
+    const answer = readAnswer(turn, 'move');
+
+    if (turn.input.intent === 'cancellation_request') {
+      return this.startCancellation(turn);
+    }
+
+    if (answer.kind === 'drop' || answer.kind === 'no') {
+      return this.dropFlow(turn);
+    }
+
+    if (hasTimingPreference(turn.request)) {
+      return this.proposeRescheduleSlots(turn, state.appointment, turn.request);
+    }
+
+    return isSideQuestion(turn) || turn.input.intent === 'other'
+      ? notHandled
+      : this.askForNewDay(turn, state.appointment, turn.messages.reschedule.askNewDay);
+  }
+
+  private async proposeRescheduleSlots(
+    turn: Turn,
     appointment: PendingAppointmentReference,
-  ): Promise<BookingBridgeReply> {
+    request: StructuredBookingRequest,
+  ): Promise<FlowReply> {
+    const { reschedule } = turn.messages;
+    const details = { appointmentId: appointment.appointmentId };
+
     if (!appointment.serviceId) {
-      await this.repository.clearConversationBookingState({
-        tenantId: input.tenantId,
-        conversationId: input.conversationId,
-      });
+      await this.clearState(turn);
 
       return {
-        handled: true,
-        replyText:
-          'Ho trovato l appuntamento, ma non riesco a collegarlo a un servizio configurato. Segno la richiesta al team per spostarlo manualmente.',
-        metadata: {
-          bookingBridge: {
-            action: 'reschedule_missing_service',
-            appointmentId: appointment.appointmentId,
-          },
-        },
+        ...reply(reschedule.unknownService, 'reschedule_missing_service', details),
+        handoffReason: 'The appointment to move is not linked to a service.',
       };
     }
 
-    if (!hasRescheduleTargetPreference(extracted)) {
-      await this.repository.saveConversationBookingState({
-        tenantId: input.tenantId,
-        conversationId: input.conversationId,
-        state: {
-          status: 'reschedule_date_requested',
-          appointment,
-          proposedAt: input.occurredAt.toISOString(),
-          expiresAt: addMinutes(input.occurredAt, 30).toISOString(),
-        },
-      });
-
-      return {
-        handled: true,
-        replyText:
-          'Certo. Dimmi il nuovo giorno o la fascia oraria che preferisci, per esempio "domani pomeriggio".',
-        metadata: {
-          bookingBridge: {
-            action: 'reschedule_date_requested',
-            appointmentId: appointment.appointmentId,
-          },
-        },
-      };
-    }
-
-    const availabilityWindow = availabilityWindowForRequest(extracted, input.occurredAt);
-    const rawSlots = await this.bookingService.getAvailableSlots({
-      tenantId: input.tenantId,
+    const slots = await findSlotsToPropose({
+      bookingService: this.bookingService,
+      tenantId: turn.input.tenantId,
       serviceId: appointment.serviceId,
-      from: availabilityWindow.from,
-      to: availabilityWindow.to,
-      now: input.occurredAt,
-      maxSlots: shouldOverfetchForTimePreference(extracted) ? 20 : 3,
-      durationMinutes: appointment.durationMinutes,
-      excludeAppointmentId: appointment.appointmentId,
+      request,
+      now: turn.input.occurredAt,
+      moving: {
+        appointmentId: appointment.appointmentId,
+        durationMinutes: appointment.durationMinutes,
+      },
     });
-    const slots = filterSlotsByBookingRequest(rawSlots, extracted).slice(0, 3).map(toPendingSlot);
 
     if (slots.length === 0) {
-      return {
-        handled: true,
-        replyText:
-          'Non vedo slot liberi in quella fascia. Dimmi un altro giorno o orario e ricontrollo.',
-        metadata: {
-          bookingBridge: {
-            action: 'reschedule_no_slots_available',
-            appointmentId: appointment.appointmentId,
-            request: serializeStructuredBookingRequest(extracted),
-          },
-        },
-      };
+      await this.saveState(turn, { status: 'reschedule_date_requested', appointment });
+
+      return reply(reschedule.noSlots, 'reschedule_no_slots_available', {
+        ...details,
+        request: describeRequest(request),
+      });
     }
 
-    await this.repository.saveConversationBookingState({
-      tenantId: input.tenantId,
-      conversationId: input.conversationId,
-      state: {
-        status: 'reschedule_slots_proposed',
-        appointment,
-        slots,
-        request: serializeStructuredBookingRequest(extracted),
-        proposedAt: input.occurredAt.toISOString(),
-        expiresAt: addMinutes(input.occurredAt, 30).toISOString(),
-      },
+    await this.saveState(turn, {
+      status: 'reschedule_slots_proposed',
+      appointment,
+      slots,
+      request: storeBookingRequest(request),
     });
 
-    return {
-      handled: true,
-      replyText: `Posso spostarlo in uno di questi slot:\n\n${formatSlotList(
-        slots,
-      )}\n\nRispondimi con "confermo 1", "confermo 2" o "confermo 3".`,
-      metadata: {
-        bookingBridge: {
-          action: 'reschedule_slots_proposed',
-          appointmentId: appointment.appointmentId,
-          slots,
-          request: serializeStructuredBookingRequest(extracted),
-        },
-      },
-    };
+    return reply(
+      reschedule.slots(slotList(slots, turn.locale), slots.length),
+      'reschedule_slots_proposed',
+      { ...details, slots, request: describeRequest(request) },
+    );
   }
 
-  private async confirmRescheduleSlot(
-    input: BookingBridgeInput,
-    state: Extract<ConversationBookingState, { status: 'reschedule_slots_proposed' }>,
-    selectedSlotIndex: number,
-  ): Promise<BookingBridgeReply> {
-    const slot = state.slots[selectedSlotIndex];
+  private async continueWithRescheduleSlots(
+    turn: Turn,
+    state: BookingStateOf<'reschedule_slots_proposed'>,
+  ): Promise<FlowReply> {
+    const answer = readAnswer(turn, 'move');
+    const slot = pickSlot(turn, answer, state.slots);
 
-    if (!slot) {
-      return {
-        handled: false,
-        replyText: null,
-        metadata: {},
-      };
+    if (slot) {
+      return this.moveAppointment(turn, state.appointment, slot);
     }
 
-    const rescheduleInput: RescheduleAppointmentInput = {
-      tenantId: input.tenantId,
-      appointmentId: state.appointment.appointmentId,
-      scheduledAt: new Date(slot.start),
-      durationMinutes: slot.durationMinutes,
-      requireCalendarSync: false,
-      sendConfirmation: true,
-      now: input.occurredAt,
-    };
+    if (turn.input.intent === 'cancellation_request') {
+      return this.startCancellation(turn);
+    }
+
+    if (answer.kind === 'drop') {
+      return this.dropFlow(turn);
+    }
+
+    if (isSideQuestion(turn)) {
+      return notHandled;
+    }
+
+    if (hasTimingPreference(turn.request)) {
+      return this.proposeRescheduleSlots(
+        turn,
+        state.appointment,
+        mergeBookingRequests(restoreBookingRequest(state.request), turn.request, turn.timezone),
+      );
+    }
+
+    if (answer.kind === 'no') {
+      return this.askForNewDay(turn, state.appointment, turn.messages.reschedule.askNewDay);
+    }
+
+    return answer.kind === 'none' && turn.input.intent === 'other'
+      ? notHandled
+      : reply(turn.messages.reschedule.pickSlot, 'reschedule_slot_selection_repeated');
+  }
+
+  private async moveAppointment(
+    turn: Turn,
+    appointment: PendingAppointmentReference,
+    slot: PendingBookingSlot,
+  ): Promise<FlowReply> {
+    const { input, messages } = turn;
 
     try {
-      const result = await this.bookingService.rescheduleAppointment(rescheduleInput);
-
-      await this.repository.clearConversationBookingState({
+      const result = await this.bookingService.rescheduleAppointment({
         tenantId: input.tenantId,
-        conversationId: input.conversationId,
+        appointmentId: appointment.appointmentId,
+        scheduledAt: new Date(slot.start),
+        durationMinutes: slot.durationMinutes,
+        requireCalendarSync: false,
+        sendConfirmation: true,
+        now: input.occurredAt,
       });
+      await this.clearState(turn);
 
-      return {
-        handled: true,
-        replyText: `Perfetto, ho spostato l appuntamento a ${formatSlotStart(
-          slot,
-        )}. Riceverai anche la nuova conferma WhatsApp dello studio.`,
-        metadata: {
-          bookingBridge: {
-            action: 'appointment_rescheduled',
-            appointmentId: result.appointmentId,
-            slot,
-          },
-        },
-      };
+      return reply(
+        withConfirmation(
+          messages.reschedule.moved(formatWhen(slot.start, slot.timezone, turn.locale)),
+          result.notificationQueued,
+          messages,
+        ),
+        'appointment_rescheduled',
+        { appointmentId: result.appointmentId, slot },
+      );
     } catch (error) {
-      if (error instanceof AppError && error.code === 'conflict') {
-        await this.repository.clearConversationBookingState({
-          tenantId: input.tenantId,
-          conversationId: input.conversationId,
-        });
-
-        return {
-          handled: true,
-          replyText:
-            'Mi spiace, quello slot non risulta piu disponibile. Dimmi un altro giorno o orario e ricontrollo.',
-          metadata: {
-            bookingBridge: {
-              action: 'reschedule_slot_conflict',
-              appointmentId: state.appointment.appointmentId,
-            },
-          },
-        };
+      if (!isConflict(error)) {
+        throw error;
       }
 
-      throw error;
+      return {
+        ...(await this.askForNewDay(turn, appointment, messages.reschedule.slotTaken)),
+        metadata: bridgeMetadata('reschedule_slot_conflict', {
+          appointmentId: appointment.appointmentId,
+        }),
+      };
     }
   }
 
-  private async startCancellationFlow(
-    input: BookingBridgeInput,
-    timezone: string,
-    extracted: StructuredBookingRequest,
-  ): Promise<BookingBridgeReply> {
-    const appointments = await this.findCustomerAppointments({
-      input,
-      extracted,
-      timezone,
+  private async askForNewDay(
+    turn: Turn,
+    appointment: PendingAppointmentReference,
+    question: string,
+  ): Promise<FlowReply> {
+    await this.saveState(turn, { status: 'reschedule_date_requested', appointment });
+
+    return reply(question, 'reschedule_date_requested', {
+      appointmentId: appointment.appointmentId,
     });
+  }
 
-    if (appointments.length === 0) {
-      return {
-        handled: true,
-        replyText:
-          'Non trovo appuntamenti futuri collegati a questo numero. Mandami giorno e orario dell appuntamento da annullare, cosi lo faccio verificare dal team.',
-        metadata: {
-          bookingBridge: {
-            action: 'cancellation_no_appointments_found',
-            request: serializeStructuredBookingRequest(extracted),
-          },
-        },
-      };
-    }
+  // ---------- Cancelling an appointment ----------
 
-    if (appointments.length > 1) {
-      await this.repository.saveConversationBookingState({
-        tenantId: input.tenantId,
-        conversationId: input.conversationId,
-        state: {
-          status: 'cancellation_selection',
-          appointments,
-          proposedAt: input.occurredAt.toISOString(),
-          expiresAt: addMinutes(input.occurredAt, 30).toISOString(),
-        },
-      });
-
-      return {
-        handled: true,
-        replyText: `Ho trovato piu appuntamenti. Quale vuoi annullare?\n\n${formatAppointmentList(
-          appointments,
-        )}`,
-        metadata: {
-          bookingBridge: {
-            action: 'cancellation_selection_requested',
-            appointmentCount: appointments.length,
-          },
-        },
-      };
-    }
-
-    const appointment = appointments[0];
+  private async startCancellation(turn: Turn): Promise<FlowReply> {
+    const { matches, isExact } = await this.findAppointments(turn, turn.request);
+    const [appointment, ...others] = matches;
 
     if (!appointment) {
-      throw new AppError('internal', 'Appointment selection failed', {
-        expose: false,
-      });
+      return this.appointmentNotFound(turn, 'cancellation_no_appointments_found');
     }
 
-    return this.cancelSelectedAppointment(input, appointment);
+    // Cancel right away only what the customer described: a near miss is a question.
+    if (others.length === 0 && isExact) {
+      return this.cancelAppointment(turn, appointment);
+    }
+
+    await this.saveState(turn, { status: 'cancellation_selection', appointments: matches });
+    const list = appointmentList(matches, turn.messages, turn.locale);
+
+    return reply(
+      isExact
+        ? turn.messages.cancellation.whichAppointment(list)
+        : turn.messages.appointmentMismatch(list),
+      'cancellation_selection_requested',
+      { appointmentCount: matches.length },
+    );
   }
 
-  private async cancelSelectedAppointment(
-    input: BookingBridgeInput,
+  private async continueWithCancellationSelection(
+    turn: Turn,
+    state: BookingStateOf<'cancellation_selection'>,
+  ): Promise<FlowReply> {
+    const answer = readAnswer(turn, 'cancel');
+
+    if (answer.kind !== 'number' && turn.input.intent === 'reschedule_request') {
+      return this.startReschedule(turn);
+    }
+
+    const appointment = pickAppointment(turn, answer, state.appointments);
+
+    if (appointment) {
+      return this.cancelAppointment(turn, appointment);
+    }
+
+    return this.leaveSelection(turn, answer, {
+      question: turn.messages.cancellation.pickAppointment,
+      action: 'cancellation_selection_repeated',
+      ownIntent: 'cancellation_request',
+    });
+  }
+
+  private async cancelAppointment(
+    turn: Turn,
     appointment: PendingAppointmentReference,
-  ): Promise<BookingBridgeReply> {
-    const cancelInput: CancelAppointmentInput = {
+  ): Promise<FlowReply> {
+    const { input, messages } = turn;
+    const result = await this.bookingService.cancelAppointment({
       tenantId: input.tenantId,
       appointmentId: appointment.appointmentId,
       requireCalendarSync: false,
       sendCancellation: true,
       now: input.occurredAt,
-    };
-    const result = (await this.bookingService.cancelAppointment(
-      cancelInput,
-    )) as ChangeAppointmentResult;
-
-    await this.repository.clearConversationBookingState({
-      tenantId: input.tenantId,
-      conversationId: input.conversationId,
     });
+    await this.clearState(turn);
+
+    return reply(
+      withConfirmation(
+        messages.cancellation.cancelled(appointmentLabel(appointment, messages, turn.locale)),
+        result.notificationQueued,
+        messages,
+      ),
+      'appointment_cancelled',
+      { appointmentId: result.appointmentId },
+    );
+  }
+
+  // ---------- Shared steps ----------
+
+  /** The customer did not pick from the list: stop, step aside, or ask again. */
+  private async leaveSelection(
+    turn: Turn,
+    answer: CustomerAnswer,
+    selection: {
+      question: string;
+      action: string;
+      ownIntent: 'reschedule_request' | 'cancellation_request';
+    },
+  ): Promise<FlowReply> {
+    const { intent } = turn.input;
+
+    if (answer.kind === 'drop' || answer.kind === 'no') {
+      return this.dropFlow(turn);
+    }
+
+    if (
+      intent === 'booking_request' ||
+      (changesAppointment(intent) && intent !== selection.ownIntent)
+    ) {
+      return this.startFlow(turn);
+    }
+
+    return isSideQuestion(turn) || (answer.kind === 'none' && intent === 'other')
+      ? notHandled
+      : reply(selection.question, selection.action);
+  }
+
+  private async dropFlow(turn: Turn): Promise<FlowReply> {
+    await this.clearState(turn);
+
+    return reply(turn.messages.dropped, 'flow_dropped');
+  }
+
+  private async appointmentNotFound(turn: Turn, action: string): Promise<FlowReply> {
+    await this.clearState(turn);
 
     return {
-      handled: true,
-      replyText: `Va bene, ho annullato l appuntamento ${formatAppointmentStart(
-        appointment,
-      )}. Riceverai anche la conferma WhatsApp dello studio.`,
-      metadata: {
-        bookingBridge: {
-          action: 'appointment_cancelled',
-          appointmentId: result.appointmentId,
-        },
-      },
+      ...reply(turn.messages.appointmentNotFound, action, {
+        request: describeRequest(turn.request),
+      }),
+      handoffReason: 'The customer mentions an appointment that is not linked to this number.',
     };
   }
 
-  private async findCustomerAppointments(input: {
-    input: BookingBridgeInput;
-    extracted: StructuredBookingRequest;
-    timezone: string;
-  }): Promise<PendingAppointmentReference[]> {
-    const searchWindow = appointmentSearchWindowForRequest(input.extracted, input.input.occurredAt);
+  /** Falls back to every upcoming appointment when none fits the description. */
+  private async findAppointments(
+    turn: Turn,
+    request: StructuredBookingRequest,
+  ): Promise<{ matches: PendingAppointmentReference[]; isExact: boolean }> {
+    const now = turn.input.occurredAt.getTime();
     const appointments = await this.repository.listCustomerAppointments({
-      tenantId: input.input.tenantId,
-      customerIdentifier: input.input.customerIdentifier,
-      from: searchWindow.from,
-      to: searchWindow.to,
-      limit: 5,
+      tenantId: turn.input.tenantId,
+      customerIdentifier: turn.input.customerIdentifier,
+      from: new Date(now - APPOINTMENT_LOOKBACK_MS),
+      to: new Date(now + APPOINTMENT_LOOKAHEAD_MS),
+      limit: MAX_LISTED_APPOINTMENTS,
     });
-
-    const pendingAppointments = appointments.map((appointment) =>
-      toPendingAppointment(appointment, input.timezone),
-    );
-
-    return filterAppointmentsByRequest(pendingAppointments, input.extracted, input.timezone);
-  }
-}
-
-export class SupabaseBookingBridgeRepository implements BookingBridgeRepository {
-  private readonly supabase = createSupabaseAdminClient();
-
-  async getTenantTimezone(tenantId: string): Promise<string> {
-    const { data, error } = await this.supabase
-      .from('tenants')
-      .select('timezone')
-      .eq('id', tenantId)
-      .maybeSingle();
-
-    if (error) {
-      throw toRepositoryError('Failed to read tenant timezone', error);
-    }
-
-    return (data?.timezone as string | undefined) || 'Europe/Rome';
-  }
-
-  async listActiveServices(tenantId: string): Promise<BookingServiceOption[]> {
-    const { data, error } = await this.supabase
-      .from('services')
-      .select('id, name, duration_minutes, price_cents')
-      .eq('tenant_id', tenantId)
-      .eq('active', true)
-      .order('name', { ascending: true });
-
-    if (error) {
-      throw toRepositoryError('Failed to read booking services', error);
-    }
-
-    return ((data ?? []) as ServiceRow[]).map((row) => ({
-      id: row.id,
-      name: row.name,
-      durationMinutes: row.duration_minutes,
-      priceCents: row.price_cents,
+    const upcoming = appointments.map((appointment) => ({
+      ...appointment,
+      scheduledAt: appointment.scheduledAt.toISOString(),
+      timezone: turn.timezone,
     }));
+    const matches = matchingAppointments(upcoming, request);
+
+    return matches.length > 0
+      ? { matches, isExact: true }
+      : { matches: upcoming, isExact: !describesAppointment(request) };
   }
 
-  async listCustomerAppointments(input: {
-    tenantId: string;
-    customerIdentifier: string;
-    from: Date;
-    to: Date;
-    limit: number;
-  }): Promise<CustomerAppointmentForBridge[]> {
-    const { data, error } = await this.supabase
-      .from('appointments')
-      .select('id, service_id, service_type, customer_name, scheduled_at, duration_minutes')
-      .eq('tenant_id', input.tenantId)
-      .eq('customer_identifier', input.customerIdentifier)
-      .eq('status', 'confirmed')
-      .gte('scheduled_at', input.from.toISOString())
-      .lte('scheduled_at', input.to.toISOString())
-      .order('scheduled_at', { ascending: true })
-      .limit(Math.max(1, Math.min(input.limit, 10)));
-
-    if (error) {
-      throw toRepositoryError('Failed to read customer appointments', error);
-    }
-
-    return ((data ?? []) as AppointmentRow[]).map((row) => ({
-      appointmentId: row.id,
-      serviceId: row.service_id,
-      serviceName: row.service_type,
-      customerName: row.customer_name,
-      scheduledAt: new Date(row.scheduled_at),
-      durationMinutes: row.duration_minutes,
-    }));
+  private extract(
+    input: BookingBridgeInput,
+    timezone: string,
+    language: SupportedLanguage,
+    text: string,
+  ): Promise<StructuredBookingRequest> {
+    return this.extractor.extract({
+      text,
+      now: input.occurredAt,
+      timezone,
+      language,
+      ...(input.locale !== undefined ? { locale: input.locale } : {}),
+    });
   }
 
-  async getConversationBookingState(input: {
-    tenantId: string;
-    conversationId: string;
-  }): Promise<ConversationBookingState | null> {
-    const metadata = await this.readConversationMetadata(input);
-    const state = metadata[bookingMetadataKey];
+  private async saveState(turn: Turn, draft: StateDraft): Promise<void> {
+    const proposedAt = turn.input.occurredAt;
 
-    return isConversationBookingState(state) ? state : null;
-  }
-
-  async saveConversationBookingState(input: {
-    tenantId: string;
-    conversationId: string;
-    state: ConversationBookingState;
-  }): Promise<void> {
-    const metadata = await this.readConversationMetadata(input);
-
-    await this.writeConversationMetadata({
-      ...input,
-      metadata: {
-        ...metadata,
-        [bookingMetadataKey]: input.state,
+    await this.repository.saveConversationBookingState({
+      ...conversationKey(turn.input),
+      state: {
+        ...draft,
+        language: turn.language,
+        proposedAt: proposedAt.toISOString(),
+        expiresAt: new Date(proposedAt.getTime() + STATE_TTL_MS).toISOString(),
       },
     });
   }
 
-  async clearConversationBookingState(input: {
-    tenantId: string;
-    conversationId: string;
-  }): Promise<void> {
-    const metadata = await this.readConversationMetadata(input);
-    const nextMetadata = { ...metadata };
-    delete nextMetadata[bookingMetadataKey];
-
-    await this.writeConversationMetadata({
-      ...input,
-      metadata: nextMetadata,
-    });
-  }
-
-  private async readConversationMetadata(input: {
-    tenantId: string;
-    conversationId: string;
-  }): Promise<Record<string, unknown>> {
-    const { data, error } = await this.supabase
-      .from('conversations')
-      .select('metadata')
-      .eq('tenant_id', input.tenantId)
-      .eq('id', input.conversationId)
-      .maybeSingle();
-
-    if (error) {
-      throw toRepositoryError('Failed to read conversation booking state', error);
-    }
-
-    return toPlainRecord((data as ConversationMetadataRow | null)?.metadata);
-  }
-
-  private async writeConversationMetadata(input: {
-    tenantId: string;
-    conversationId: string;
-    metadata: Record<string, unknown>;
-  }): Promise<void> {
-    const { error } = await this.supabase
-      .from('conversations')
-      .update({
-        metadata: input.metadata,
-        updated_at: new Date().toISOString(),
-      })
-      .eq('tenant_id', input.tenantId)
-      .eq('id', input.conversationId);
-
-    if (error) {
-      throw toRepositoryError('Failed to write conversation booking state', error);
-    }
+  private async clearState(turn: Turn): Promise<void> {
+    await this.repository.clearConversationBookingState(conversationKey(turn.input));
   }
 }
 
@@ -1098,572 +804,4 @@ export function createBookingBridgeService(): BookingBridgeService {
     new SupabaseBookingBridgeRepository(),
     createAppointmentBookingService(),
   );
-}
-
-function selectServiceFromText(
-  text: string,
-  services: BookingServiceOption[],
-  serviceQuery: string | null = null,
-): BookingServiceOption | null {
-  const normalized = normalizeForMatching(`${serviceQuery ?? ''} ${text}`);
-
-  for (const service of services) {
-    const serviceName = normalizeForMatching(service.name);
-
-    if (serviceName && normalized.includes(serviceName)) {
-      return service;
-    }
-
-    const significantWords = serviceName.split(' ').filter((word) => word.length >= 4);
-
-    if (significantWords.some((word) => normalized.includes(word))) {
-      return service;
-    }
-  }
-
-  return null;
-}
-
-function availabilityWindowForRequest(
-  request: StructuredBookingRequest,
-  occurredAt: Date,
-): { from: Date; to: Date } {
-  if (request.datePreference) {
-    return {
-      from: request.datePreference.from,
-      to: request.datePreference.to,
-    };
-  }
-
-  return {
-    from: occurredAt,
-    to: addDays(occurredAt, request.urgency === 'urgent' ? 3 : 7),
-  };
-}
-
-function appointmentSearchWindowForRequest(
-  request: StructuredBookingRequest,
-  occurredAt: Date,
-): { from: Date; to: Date } {
-  if (request.datePreference) {
-    return {
-      from: request.datePreference.from,
-      to: request.datePreference.to,
-    };
-  }
-
-  return {
-    from: addMinutes(occurredAt, -15),
-    to: addDays(occurredAt, 30),
-  };
-}
-
-function hasRescheduleTargetPreference(request: StructuredBookingRequest): boolean {
-  return request.datePreference !== null || request.timePreference.dayPart !== 'any';
-}
-
-function shouldOverfetchForTimePreference(request: StructuredBookingRequest): boolean {
-  return request.timePreference.dayPart !== 'any';
-}
-
-function serializeStructuredBookingRequest(
-  request: StructuredBookingRequest,
-): Record<string, unknown> {
-  return {
-    serviceQuery: request.serviceQuery,
-    urgency: request.urgency,
-    confidence: request.confidence,
-    signals: request.signals,
-    timePreference: request.timePreference,
-    datePreference: request.datePreference
-      ? {
-          from: request.datePreference.from.toISOString(),
-          to: request.datePreference.to.toISOString(),
-          label: request.datePreference.label,
-        }
-      : null,
-  };
-}
-
-function appointmentLookupMetadata(request: StructuredBookingRequest): Record<string, unknown> {
-  return {
-    serviceQuery: request.serviceQuery,
-    customerName: request.customerName,
-    timePreference: request.timePreference,
-    datePreference: request.datePreference
-      ? {
-          from: request.datePreference.from.toISOString(),
-          to: request.datePreference.to.toISOString(),
-          label: request.datePreference.label,
-        }
-      : null,
-  };
-}
-
-function filterAppointmentsByRequest(
-  appointments: PendingAppointmentReference[],
-  request: StructuredBookingRequest,
-  timezone: string,
-): PendingAppointmentReference[] {
-  if (!requestHasAppointmentFilters(request)) {
-    return appointments;
-  }
-
-  return appointments
-    .map((appointment) => ({
-      appointment,
-      score: appointmentLookupScore(appointment, request, timezone),
-    }))
-    .filter((item) => item.score !== null)
-    .sort((left, right) => {
-      if (left.score !== right.score) {
-        return (right.score ?? 0) - (left.score ?? 0);
-      }
-
-      return (
-        new Date(left.appointment.scheduledAt).getTime() -
-        new Date(right.appointment.scheduledAt).getTime()
-      );
-    })
-    .map((item) => item.appointment);
-}
-
-function requestHasAppointmentFilters(request: StructuredBookingRequest): boolean {
-  return (
-    request.datePreference !== null ||
-    request.timePreference.dayPart !== 'any' ||
-    request.customerName !== null ||
-    request.serviceQuery !== null
-  );
-}
-
-function appointmentLookupScore(
-  appointment: PendingAppointmentReference,
-  request: StructuredBookingRequest,
-  timezone: string,
-): number | null {
-  let score = 0;
-
-  if (request.datePreference) {
-    if (!appointmentMatchesDatePreference(appointment, request)) {
-      return null;
-    }
-
-    score += 4;
-  }
-
-  if (request.timePreference.dayPart !== 'any') {
-    if (!appointmentMatchesTimePreference(appointment, request, timezone)) {
-      return null;
-    }
-
-    score += 3;
-  }
-
-  if (request.customerName) {
-    if (!appointmentMatchesCustomerName(appointment, request.customerName)) {
-      return null;
-    }
-
-    score += 4;
-  }
-
-  if (request.serviceQuery) {
-    if (!appointmentMatchesService(appointment, request.serviceQuery)) {
-      return null;
-    }
-
-    score += 2;
-  }
-
-  return score;
-}
-
-function appointmentMatchesDatePreference(
-  appointment: PendingAppointmentReference,
-  request: StructuredBookingRequest,
-): boolean {
-  const scheduledAt = new Date(appointment.scheduledAt);
-
-  return (
-    scheduledAt.getTime() >= request.datePreference!.from.getTime() &&
-    scheduledAt.getTime() < request.datePreference!.to.getTime()
-  );
-}
-
-function appointmentMatchesTimePreference(
-  appointment: PendingAppointmentReference,
-  request: StructuredBookingRequest,
-  timezone: string,
-): boolean {
-  const parts = zonedHourParts(
-    new Date(appointment.scheduledAt),
-    appointment.timezone || timezone || 'Europe/Rome',
-  );
-  const localHour = parts.hour + parts.minute / 60;
-  const startHour = request.timePreference.startHour ?? 0;
-  const endHour = request.timePreference.endHour ?? 24;
-
-  return localHour >= startHour && localHour < endHour;
-}
-
-function appointmentMatchesCustomerName(
-  appointment: PendingAppointmentReference,
-  customerName: string,
-): boolean {
-  if (!appointment.customerName) {
-    return false;
-  }
-
-  const appointmentName = normalizeForMatching(appointment.customerName);
-  const requestedName = normalizeForMatching(customerName);
-
-  return (
-    appointmentName === requestedName ||
-    appointmentName.includes(requestedName) ||
-    requestedName.includes(appointmentName)
-  );
-}
-
-function appointmentMatchesService(
-  appointment: PendingAppointmentReference,
-  serviceQuery: string,
-): boolean {
-  if (!appointment.serviceName) {
-    return false;
-  }
-
-  const serviceName = normalizeForMatching(appointment.serviceName);
-  const query = normalizeForMatching(serviceQuery);
-
-  return serviceName.includes(query) || query.includes(serviceName);
-}
-
-function appointmentLookupRequestForReschedule(
-  text: string,
-  request: StructuredBookingRequest,
-): StructuredBookingRequest {
-  if (!isLikelyAppointmentLookupOnly(text) || !hasExplicitRescheduleTarget(text)) {
-    return request;
-  }
-
-  if (!request.customerName) {
-    return request;
-  }
-
-  return {
-    ...request,
-    datePreference: null,
-    timePreference: {
-      dayPart: 'any',
-      startHour: null,
-      endHour: null,
-    },
-    signals: [
-      ...request.signals,
-      'appointment_lookup_customer_name',
-      'reschedule_target_preserved',
-    ],
-  };
-}
-
-function mergeLookupContext(
-  lookupRequest: StructuredBookingRequest,
-  originalRequest: StructuredBookingRequest,
-): StructuredBookingRequest {
-  return {
-    ...lookupRequest,
-    serviceQuery: originalRequest.serviceQuery ?? lookupRequest.serviceQuery,
-    customerName: originalRequest.customerName ?? lookupRequest.customerName,
-    customerPhone: originalRequest.customerPhone ?? lookupRequest.customerPhone,
-    signals: [
-      ...lookupRequest.signals,
-      ...originalRequest.signals.filter((signal) =>
-        ['service_keyword', 'service_phrase', 'customer_name', 'customer_phone'].includes(signal),
-      ),
-      'reschedule_source_lookup',
-    ],
-  };
-}
-
-function mergeTargetContext(
-  targetRequest: StructuredBookingRequest,
-  originalRequest: StructuredBookingRequest,
-): StructuredBookingRequest {
-  return {
-    ...targetRequest,
-    serviceQuery: originalRequest.serviceQuery ?? targetRequest.serviceQuery,
-    customerName: originalRequest.customerName ?? targetRequest.customerName,
-    customerPhone: originalRequest.customerPhone ?? targetRequest.customerPhone,
-    signals: [...targetRequest.signals, 'reschedule_target_lookup'],
-  };
-}
-
-function shouldPrepareRescheduleSlots(text: string, request: StructuredBookingRequest): boolean {
-  if (!hasRescheduleTargetPreference(request)) {
-    return false;
-  }
-
-  return !isLikelyAppointmentLookupOnly(text) || hasExplicitRescheduleTarget(text);
-}
-
-function isLikelyAppointmentLookupOnly(text: string): boolean {
-  const normalized = normalizeForMatching(text);
-
-  return /\b(quello|quella|appuntamento|prenotazione|visita|seduta|lezione)\s+(?:di|del|della|delle|alle|ore)\b/.test(
-    normalized,
-  );
-}
-
-function hasExplicitRescheduleTarget(text: string): boolean {
-  const normalized = normalizeForMatching(text);
-
-  return /\b(?:a|ad|al|alla|alle|per)\s+(?:oggi|domani|dopodomani|lunedi|martedi|mercoledi|giovedi|venerdi|sabato|domenica|mattina|mattino|pomeriggio|sera|ore|le|\d{1,2})\b/.test(
-    normalized,
-  );
-}
-
-function splitSourceAndTargetDateReference(
-  text: string,
-): { sourceText: string; targetText: string } | null {
-  const normalized = normalizeForMatching(text);
-  const match = normalized.match(
-    /\b(?:quello|quella|appuntamento|prenotazione|visita|seduta|lezione)\s+(?:di|del|della)\s+(oggi|domani|dopodomani|lunedi|martedi|mercoledi|giovedi|venerdi|sabato|domenica)\s+(?:a|ad|al|alla|alle|per)\s+(.+)$/,
-  );
-  const sourceText = match?.[1]?.trim();
-  const targetText = match?.[2]?.trim();
-
-  if (!sourceText || !targetText) {
-    return null;
-  }
-
-  return { sourceText, targetText };
-}
-
-function selectProposedSlotIndex(
-  text: string,
-  state: Extract<ConversationBookingState, { status: 'slots_proposed' }>,
-): number | null {
-  const normalized = normalizeForMatching(text);
-  const hasConfirmationSignal =
-    /\b(confermo|ok|va bene|perfetto|prendo|prenota|blocca|si|sì)\b/.test(normalized);
-
-  if (!hasConfirmationSignal) {
-    return null;
-  }
-
-  if (/\b(1|primo|prima)\b/.test(normalized)) {
-    return 0;
-  }
-
-  if (/\b(2|secondo|seconda)\b/.test(normalized)) {
-    return 1;
-  }
-
-  if (/\b(3|terzo|terza)\b/.test(normalized)) {
-    return 2;
-  }
-
-  return state.slots.length === 1 ? 0 : null;
-}
-
-function selectNumberedOptionIndex(text: string, count: number): number | null {
-  const normalized = normalizeForMatching(text);
-
-  if (count <= 0) {
-    return null;
-  }
-
-  if (/\b(1|primo|prima)\b/.test(normalized)) {
-    return 0;
-  }
-
-  if (count >= 2 && /\b(2|secondo|seconda)\b/.test(normalized)) {
-    return 1;
-  }
-
-  if (count >= 3 && /\b(3|terzo|terza)\b/.test(normalized)) {
-    return 2;
-  }
-
-  if (count >= 4 && /\b(4|quarto|quarta)\b/.test(normalized)) {
-    return 3;
-  }
-
-  if (count >= 5 && /\b(5|quinto|quinta)\b/.test(normalized)) {
-    return 4;
-  }
-
-  return count === 1 && /\b(si|sì|ok|va bene|confermo)\b/.test(normalized) ? 0 : null;
-}
-
-function toPendingSlot(slot: BookingSlot): PendingBookingSlot {
-  return {
-    serviceId: slot.serviceId,
-    serviceName: slot.serviceName,
-    start: slot.start,
-    end: slot.end,
-    durationMinutes: slot.durationMinutes,
-    timezone: slot.timezone,
-  };
-}
-
-function toPendingAppointment(
-  appointment: CustomerAppointmentForBridge,
-  timezone: string,
-): PendingAppointmentReference {
-  return {
-    appointmentId: appointment.appointmentId,
-    serviceId: appointment.serviceId,
-    serviceName: appointment.serviceName,
-    customerName: appointment.customerName,
-    scheduledAt: appointment.scheduledAt.toISOString(),
-    durationMinutes: appointment.durationMinutes,
-    timezone,
-  };
-}
-
-function formatSlotList(slots: PendingBookingSlot[]): string {
-  return slots.map((slot, index) => `${index + 1}. ${formatSlotStart(slot)}`).join('\n');
-}
-
-function formatAppointmentList(appointments: PendingAppointmentReference[]): string {
-  return appointments
-    .map((appointment, index) => `${index + 1}. ${formatAppointmentStart(appointment)}`)
-    .join('\n');
-}
-
-function formatAppointmentStart(appointment: PendingAppointmentReference): string {
-  const serviceName = appointment.serviceName ?? 'appuntamento';
-  const customerLabel = appointment.customerName ? ` per ${appointment.customerName}` : '';
-
-  return `${serviceName}${customerLabel} ${new Intl.DateTimeFormat('it-IT', {
-    weekday: 'long',
-    day: '2-digit',
-    month: 'long',
-    hour: '2-digit',
-    minute: '2-digit',
-    timeZone: appointment.timezone || 'Europe/Rome',
-  }).format(new Date(appointment.scheduledAt))}`;
-}
-
-function formatSlotStart(slot: PendingBookingSlot): string {
-  return new Intl.DateTimeFormat('it-IT', {
-    weekday: 'long',
-    day: '2-digit',
-    month: 'long',
-    hour: '2-digit',
-    minute: '2-digit',
-    timeZone: slot.timezone || 'Europe/Rome',
-  }).format(new Date(slot.start));
-}
-
-function isConversationBookingState(value: unknown): value is ConversationBookingState {
-  if (typeof value !== 'object' || value === null) {
-    return false;
-  }
-
-  const candidate = value as Partial<ConversationBookingState>;
-
-  if (typeof candidate.proposedAt !== 'string' || typeof candidate.expiresAt !== 'string') {
-    return false;
-  }
-
-  switch (candidate.status) {
-    case 'slots_proposed':
-      return (
-        typeof candidate.serviceId === 'string' &&
-        typeof candidate.serviceName === 'string' &&
-        Array.isArray(candidate.slots)
-      );
-    case 'reschedule_appointment_selection':
-      return Array.isArray(candidate.appointments) && typeof candidate.request === 'object';
-    case 'reschedule_date_requested':
-      return isPendingAppointmentReference(candidate.appointment);
-    case 'reschedule_slots_proposed':
-      return (
-        isPendingAppointmentReference(candidate.appointment) &&
-        Array.isArray(candidate.slots) &&
-        typeof candidate.request === 'object'
-      );
-    case 'cancellation_selection':
-      return Array.isArray(candidate.appointments);
-    default:
-      return false;
-  }
-}
-
-function isPendingAppointmentReference(value: unknown): value is PendingAppointmentReference {
-  if (typeof value !== 'object' || value === null) {
-    return false;
-  }
-
-  const candidate = value as Partial<PendingAppointmentReference>;
-
-  return (
-    typeof candidate.appointmentId === 'string' &&
-    (typeof candidate.serviceId === 'string' || candidate.serviceId === null) &&
-    (typeof candidate.serviceName === 'string' || candidate.serviceName === null) &&
-    (candidate.customerName === undefined ||
-      typeof candidate.customerName === 'string' ||
-      candidate.customerName === null) &&
-    typeof candidate.scheduledAt === 'string' &&
-    typeof candidate.durationMinutes === 'number' &&
-    typeof candidate.timezone === 'string'
-  );
-}
-
-function zonedHourParts(date: Date, timezone: string): { hour: number; minute: number } {
-  const formatter = new Intl.DateTimeFormat('en-CA', {
-    timeZone: timezone,
-    hour: '2-digit',
-    minute: '2-digit',
-    hourCycle: 'h23',
-  });
-  const map = new Map(
-    formatter
-      .formatToParts(date)
-      .filter((part) => part.type !== 'literal')
-      .map((part) => [part.type, part.value]),
-  );
-  const hour = Number(map.get('hour'));
-  const minute = Number(map.get('minute'));
-
-  if (!Number.isFinite(hour) || !Number.isFinite(minute)) {
-    return { hour: date.getUTCHours(), minute: date.getUTCMinutes() };
-  }
-
-  return { hour, minute };
-}
-
-function normalizeForMatching(text: string): string {
-  return text
-    .normalize('NFD')
-    .replace(/\p{Diacritic}/gu, '')
-    .toLowerCase()
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-function addMinutes(date: Date, minutes: number): Date {
-  return new Date(date.getTime() + minutes * 60_000);
-}
-
-function addDays(date: Date, days: number): Date {
-  return new Date(date.getTime() + days * 24 * 60 * 60_000);
-}
-
-function toPlainRecord(value: unknown): Record<string, unknown> {
-  if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
-    return value as Record<string, unknown>;
-  }
-
-  return {};
-}
-
-function toRepositoryError(message: string, cause: unknown): AppError {
-  return new AppError('upstream_error', message, {
-    cause,
-    expose: false,
-  });
 }

@@ -14,6 +14,14 @@ export const WhatsAppWebhookPayloadSchema = z.object({
               display_phone_number: z.string(),
               phone_number_id: z.string(),
             }),
+            contacts: z
+              .array(
+                z.object({
+                  wa_id: z.string().optional(),
+                  profile: z.object({ name: z.string().optional() }).optional(),
+                }),
+              )
+              .optional(),
             messages: z
               .array(
                 z.object({

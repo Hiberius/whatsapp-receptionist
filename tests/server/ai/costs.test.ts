@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { estimateAiCostCents, usageFromLlmResult } from '@/server/ai/costs';
 
 describe('AI cost helpers', () => {
-  it('rounds positive usage up to at least one cent', () => {
+  it('keeps fractions of a cent, so a cheap call is not billed as a whole one', () => {
     expect(
       estimateAiCostCents({
         inputTokens: 100,
@@ -13,14 +13,14 @@ describe('AI cost helpers', () => {
           outputCentsPerMillionTokens: 400,
         },
       }),
-    ).toBe(1);
+    ).toBe(0.028);
   });
 
   it('uses model-family pricing estimates for known Anthropic families', () => {
     const usage = usageFromLlmResult(
       {
         text: '{}',
-        model: ['clau', 'de-sonnet-4-20250514'].join(''),
+        model: 'claude-opus-5-6',
         inputTokens: 1_000_000,
         outputTokens: 1_000_000,
         stopReason: 'end_turn',
@@ -32,7 +32,7 @@ describe('AI cost helpers', () => {
     expect(usage).toMatchObject({
       feature: 'domain_reply',
       totalTokens: 2_000_000,
-      costCents: 1_800,
+      costCents: 2_400,
       pricingSource: 'model_family_estimate',
     });
   });

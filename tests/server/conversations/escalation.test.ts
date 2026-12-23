@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { conversationReplyState } from '../../helpers/conversation-reply-state';
+
 import { AppError } from '@/lib/errors/app-error';
 import {
   EscalationService,
@@ -15,6 +17,7 @@ import {
   type WhatsAppAutoReplyRepository,
 } from '@/server/whatsapp/auto-reply';
 import type {
+  ConversationReplyState,
   EnqueueOutboundMessageInput,
   EnqueueOutboundMessageResult,
   InsertOutboundMessageInput,
@@ -58,10 +61,10 @@ describe('EscalationService', () => {
     expect(email?.text).toContain('Ho un dolore forte al dente');
     expect(email?.text).toContain('393331112233');
     expect(email?.text).toContain('Giulia Bianchi');
-    expect(email?.text).toContain('25 aprile 2026');
-    expect(email?.text).toContain('https://app.ambrogio.test/conversations/conversation_1');
-    expect(email?.text).toContain('avviso che una persona lo ricontattera');
-    expect(email?.html).toContain('https://app.ambrogio.test/conversations/conversation_1');
+    expect(email?.text).toContain('Saturday, April 25, 2026');
+    expect(email?.text).toContain('https://app.example.test/conversations/conversation_1');
+    expect(email?.text).toContain('has been told that a person will contact them soon');
+    expect(email?.html).toContain('https://app.example.test/conversations/conversation_1');
 
     expect(world.notifier.inserted[0]).toMatchObject({
       tenantId: 'tenant_1',
@@ -139,7 +142,7 @@ describe('EscalationService', () => {
 
     expect(result).toMatchObject({ escalated: true, customerNotified: false });
     expect(world.repository.conversations.get('tenant_1:conversation_1')?.status).toBe('escalated');
-    expect(world.emailSender.sent[0]?.text).toContain('non ha ricevuto nessuna risposta');
+    expect(world.emailSender.sent[0]?.text).toContain('the customer has received no answer');
   });
 
   it('does not escalate the same conversation twice', async () => {
@@ -198,7 +201,7 @@ describe('EscalationService', () => {
 
     expect(result.customerNotified).toBe(false);
     expect(world.notifier.inserted).toHaveLength(0);
-    expect(world.emailSender.sent[0]?.text).toContain('ha gia risposto al cliente');
+    expect(world.emailSender.sent[0]?.text).toContain('The AI has already replied to the customer');
   });
 
   it('escalates without email when the tenant configured no escalation address', async () => {
@@ -269,7 +272,7 @@ describe('WhatsAppAutoReplyService escalation wiring', () => {
       classification: { intent: 'human_handoff' },
     });
     expect(world.repository.conversations.get('tenant_1:conversation_1')?.status).toBe('escalated');
-    expect(world.emailSender.sent[0]?.text).toContain('segnali sensibili');
+    expect(world.emailSender.sent[0]?.text).toContain('Sensitive message');
     // Il guardrail blocca l'auto-reply: l'unico messaggio al cliente e' l'avviso di escalation.
     expect(repository.outboundMessages).toHaveLength(0);
     expect(world.notifier.enqueued).toHaveLength(1);
@@ -296,7 +299,7 @@ describe('WhatsAppAutoReplyService escalation wiring', () => {
       classification: { intent: 'human_handoff' },
     });
     expect(world.repository.conversations.get('tenant_1:conversation_1')?.status).toBe('escalated');
-    expect(world.emailSender.sent[0]?.text).toContain('chiesto di parlare con una persona');
+    expect(world.emailSender.sent[0]?.text).toContain('asked to talk to a person');
     expect(repository.outboxJobs).toHaveLength(1);
     // L'auto-reply ha gia' scritto al cliente: nessun avviso di escalation aggiuntivo.
     expect(world.notifier.inserted).toHaveLength(0);
@@ -375,7 +378,7 @@ function createWorld(conversationOverrides: Partial<EscalationConversationSnapsh
     emailSender,
     customerNotifier: notifier,
     log,
-    appUrl: 'https://app.ambrogio.test/',
+    appUrl: 'https://app.example.test/',
     now: () => escalatedAt,
   });
 
@@ -526,6 +529,7 @@ class FakeLogger {
  * "il cliente ha ricevuto l'avviso di escalation".
  */
 class FakeAutoReplyRepository implements WhatsAppAutoReplyRepository {
+  replyState: ConversationReplyState = conversationReplyState();
   readonly messageAnalyses: UpdateInboundMessageAnalysisInput[] = [];
   readonly outboundMessages: InsertOutboundMessageInput[] = [];
   readonly outboxJobs: EnqueueOutboundMessageInput[] = [];
@@ -535,6 +539,10 @@ class FakeAutoReplyRepository implements WhatsAppAutoReplyRepository {
     messagesDelta: number;
     aiCostCentsDelta?: number;
   }> = [];
+
+  async getConversationReplyState(): Promise<ConversationReplyState> {
+    return this.replyState;
+  }
 
   async getTenantMessagingConfig(): Promise<TenantMessagingConfig> {
     return {

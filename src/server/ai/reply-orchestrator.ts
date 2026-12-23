@@ -1,9 +1,6 @@
-import {
-  RuleBasedIntentClassifier,
-  type IntentClassification,
-  type IntentClassifier,
-} from '@/server/ai/intent-router';
 import { env } from '@/lib/env';
+import { detectLanguage, languageFromLocale, type SupportedLanguage } from '@/lib/i18n/language';
+import { logger } from '@/lib/logging/logger';
 import { createAnthropicClientForModel } from '@/server/ai/anthropic-adapter';
 import {
   createAiContextProvider,
@@ -11,8 +8,18 @@ import {
   type AiContextProvider,
   type AiRuntimeContext,
 } from '@/server/ai/context';
-import { LlmDomainReplyGenerator, type DomainReplyGenerator } from '@/server/ai/domain-reply';
+import {
+  LlmDomainReplyGenerator,
+  type DomainReplyGenerator,
+  type DomainReplyResult,
+} from '@/server/ai/domain-reply';
+import {
+  RuleBasedIntentClassifier,
+  type IntentClassification,
+  type IntentClassifier,
+} from '@/server/ai/intent-router';
 import { FallbackIntentClassifier, LlmIntentClassifier } from '@/server/ai/llm-intent-classifier';
+import { fallbackReplyFor, withDisclosure } from '@/server/messages';
 
 export type ReplyOrchestratorInput = {
   tenantId?: string;
@@ -27,8 +34,23 @@ export type ReplyPlan = {
   shouldReply: boolean;
   replyText: string | null;
   classification: IntentClassification;
+  /** Set when the model asked for a person, whatever the intent was. */
+  handoffReason?: string | null;
   metadata?: Record<string, unknown>;
 };
+
+/** An answer that needs no model, such as a step of the booking flow. */
+export type DirectReply = {
+  replyText: string;
+  language: SupportedLanguage;
+  handoffReason?: string;
+  metadata: Record<string, unknown>;
+};
+
+/** Returns `null` to let the model answer. */
+export type DirectReplyProvider = (
+  classification: IntentClassification,
+) => Promise<DirectReply | null>;
 
 export class ReplyOrchestrator {
   constructor(
@@ -37,53 +59,62 @@ export class ReplyOrchestrator {
     private readonly contextProvider: AiContextProvider | null = null,
   ) {}
 
-  async createReply(input: ReplyOrchestratorInput): Promise<ReplyPlan> {
-    const classification = await this.classifier.classify({
+  /** Intent only: for messages we file without answering. */
+  async classify(input: { text: string; locale?: string }): Promise<IntentClassification> {
+    return this.classifier.classify({
       text: input.text,
       ...(input.locale !== undefined ? { locale: input.locale } : {}),
     });
-    const context = await this.loadContextSafely(input);
-    const generatedReply = await this.generateDomainReplySafely(input, classification, context);
+  }
 
-    if (generatedReply) {
+  async createReply(
+    input: ReplyOrchestratorInput,
+    provideDirectReply: DirectReplyProvider = async () => null,
+  ): Promise<ReplyPlan> {
+    const language = detectLanguage(input.text) ?? languageFromLocale(input.locale);
+    const [classification, context] = await Promise.all([
+      this.classify(input),
+      this.loadContextSafely(input),
+    ]);
+    const direct = await provideDirectReply(classification);
+
+    if (direct) {
       return {
-        ...generatedReply,
-        replyText: generatedReply.replyText
-          ? withDisclosure(generatedReply.replyText, {
-              assistantName: input.assistantName,
-              aiDisclosureEnabled: input.aiDisclosureEnabled,
-            })
-          : null,
+        shouldReply: true,
+        replyText: withDisclosure(direct.replyText, {
+          assistantName: input.assistantName,
+          enabled: input.aiDisclosureEnabled,
+          language: direct.language,
+        }),
         classification,
+        handoffReason: direct.handoffReason ?? null,
+        metadata: { aiEngine: { provider: 'booking_flow' }, ...direct.metadata },
       };
     }
 
-    const body = createReplyBody(classification.intent);
+    const reply =
+      (await this.generateReply(input, classification, context)) ??
+      ruleBasedReply(classification, language, context);
 
     return {
-      shouldReply: body !== null,
-      replyText:
-        body === null
-          ? null
-          : withDisclosure(body, {
-              assistantName: input.assistantName,
-              aiDisclosureEnabled: input.aiDisclosureEnabled,
-            }),
+      ...reply,
+      replyText: reply.replyText
+        ? withDisclosure(reply.replyText, {
+            assistantName: input.assistantName,
+            enabled: input.aiDisclosureEnabled,
+            language,
+          })
+        : null,
       classification,
-      metadata: {
-        aiEngine: {
-          provider: 'rule_based',
-        },
-        aiContext: context?.metadata ?? null,
-      },
     };
   }
 
-  private async generateDomainReplySafely(
+  /** Returns `null` when there is no model to ask. */
+  private async generateReply(
     input: ReplyOrchestratorInput,
     classification: IntentClassification,
     context: AiRuntimeContext | null,
-  ): Promise<Omit<ReplyPlan, 'classification'> | null> {
+  ): Promise<DomainReplyResult | null> {
     if (!this.domainReplyGenerator) {
       return null;
     }
@@ -96,18 +127,14 @@ export class ReplyOrchestrator {
         classification,
         ...(context !== null ? { context } : {}),
       });
-    } catch {
-      return {
-        shouldReply: createReplyBody(classification.intent) !== null,
-        replyText: createReplyBody(classification.intent),
-        metadata: {
-          aiEngine: {
-            provider: 'rule_based',
-            fallbackReason: 'domain_reply_failed',
-          },
-          aiContext: context?.metadata ?? null,
-        },
-      };
+    } catch (error) {
+      logger.error(
+        { err: error, tenantId: input.tenantId, conversationId: input.conversationId },
+        'AI reply failed, sending the rule-based one',
+      );
+      const language = detectLanguage(input.text) ?? languageFromLocale(input.locale);
+
+      return ruleBasedReply(classification, language, context, 'domain_reply_failed');
     }
   }
 
@@ -122,10 +149,13 @@ export class ReplyOrchestrator {
         conversationId: input.conversationId,
         query: input.text,
       });
-    } catch {
-      return emptyAiRuntimeContext({
-        fallbackReason: 'context_load_failed',
-      });
+    } catch (error) {
+      logger.error(
+        { err: error, tenantId: input.tenantId, conversationId: input.conversationId },
+        'AI context could not be loaded, replying without it',
+      );
+
+      return emptyAiRuntimeContext({ fallbackReason: 'context_load_failed' });
     }
   }
 }
@@ -133,49 +163,33 @@ export class ReplyOrchestrator {
 export function createReplyOrchestrator(): ReplyOrchestrator {
   const fastClient = createAnthropicClientForModel(env.ANTHROPIC_MODEL_FAST);
   const primaryClient = createAnthropicClientForModel(env.ANTHROPIC_MODEL_PRIMARY);
-  const classifier = fastClient
-    ? new FallbackIntentClassifier(new LlmIntentClassifier(fastClient))
-    : new RuleBasedIntentClassifier();
-  const domainReplyGenerator = primaryClient ? new LlmDomainReplyGenerator(primaryClient) : null;
 
   return new ReplyOrchestrator(
-    classifier,
-    domainReplyGenerator,
+    fastClient
+      ? new FallbackIntentClassifier(new LlmIntentClassifier(fastClient))
+      : new RuleBasedIntentClassifier(),
+    primaryClient ? new LlmDomainReplyGenerator(primaryClient) : null,
     env.NEXT_PUBLIC_SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY
       ? createAiContextProvider()
       : null,
   );
 }
 
-function createReplyBody(intent: IntentClassification['intent']): string | null {
-  switch (intent) {
-    case 'booking_request':
-      return 'Certo, ti aiuto a prenotare. Indicami servizio, giorno e fascia oraria che preferisci, cosi controllo la disponibilita.';
-    case 'reschedule_request':
-      return "Certo, posso aiutarti a spostare l'appuntamento. Mandami giorno e orario attuali, poi la nuova fascia che preferisci.";
-    case 'cancellation_request':
-      return "Va bene, posso aiutarti ad annullare. Mandami nome, giorno e orario dell'appuntamento da cancellare.";
-    case 'pricing_question':
-      return 'Ti aiuto volentieri. Dimmi quale servizio ti interessa e ti rispondo con prezzo, durata e disponibilita.';
-    case 'opening_hours_question':
-      return 'Ti aiuto subito. Dimmi per quale giorno vuoi verificare gli orari o se preferisci prenotare direttamente.';
-    case 'human_handoff':
-      return 'Ho capito. Segno la richiesta per una persona del team e preparo il contesto della conversazione.';
-    case 'other':
-      return 'Grazie per il messaggio. Dimmi pure se vuoi prenotare, modificare un appuntamento o parlare con il team.';
-  }
-}
-
-function withDisclosure(
-  body: string,
-  input: {
-    assistantName: string;
-    aiDisclosureEnabled: boolean;
-  },
-): string {
-  if (!input.aiDisclosureEnabled) {
-    return body;
-  }
-
-  return `Ciao, sono ${input.assistantName}, l'assistente AI dello studio. ${body}`;
+function ruleBasedReply(
+  classification: IntentClassification,
+  language: SupportedLanguage,
+  context: AiRuntimeContext | null,
+  fallbackReason?: string,
+): DomainReplyResult {
+  return {
+    shouldReply: true,
+    replyText: fallbackReplyFor(classification.intent, language),
+    metadata: {
+      aiEngine: {
+        provider: 'rule_based',
+        ...(fallbackReason ? { fallbackReason } : {}),
+      },
+      aiContext: context?.metadata ?? null,
+    },
+  };
 }

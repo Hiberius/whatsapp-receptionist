@@ -4,12 +4,15 @@
 
 import { describe, expect, it, vi } from 'vitest';
 
+import { conversationReplyState } from '../../helpers/conversation-reply-state';
+
 import {
   WhatsAppWebhookService,
   type ProcessWhatsAppWebhookContext,
 } from '@/server/whatsapp/service';
 import type { UsageLimitsService } from '@/server/usage/limits';
 import type {
+  ConversationReplyState,
   EnqueueOutboundMessageInput,
   EnqueueOutboundMessageResult,
   EnqueueVoiceProcessingJobInput,
@@ -197,6 +200,7 @@ function statusPayload(messageId: string, status: WhatsAppMessageStatus) {
 }
 
 class MinimalRepo implements WhatsAppWebhookRepository {
+  replyState: ConversationReplyState = conversationReplyState();
   readonly tenants = new Map<string, TenantResolution>();
   readonly preInsertedExternalIds = new Set<string>();
   readonly failedEvents: Array<{
@@ -250,6 +254,10 @@ class MinimalRepo implements WhatsAppWebhookRepository {
   }
 
   async updateInboundMessageAnalysis(_input: UpdateInboundMessageAnalysisInput): Promise<void> {}
+
+  async getConversationReplyState(): Promise<ConversationReplyState> {
+    return this.replyState;
+  }
 
   async getTenantMessagingConfig(_tenantId: string): Promise<TenantMessagingConfig> {
     return {

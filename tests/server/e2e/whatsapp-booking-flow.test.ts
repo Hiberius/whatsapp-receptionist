@@ -4,6 +4,8 @@ senza necessità di validazione runtime in test. */
 
 import { describe, expect, it } from 'vitest';
 
+import { conversationReplyState } from '../../helpers/conversation-reply-state';
+
 import { RuleBasedIntentClassifier } from '@/server/ai/intent-router';
 import { ReplyOrchestrator } from '@/server/ai/reply-orchestrator';
 import {
@@ -51,6 +53,7 @@ import type {
   RescheduleAppointmentInput,
 } from '@/server/appointments/booking';
 import type {
+  ConversationReplyState,
   EnqueueOutboundMessageInput,
   EnqueueOutboundMessageResult,
   EnqueueVoiceProcessingJobInput,
@@ -102,7 +105,7 @@ describe('WhatsApp backend booking E2E flow', () => {
       context,
     );
 
-    expect(lastOutboundText(repository)).toContain('Ho trovato questi slot');
+    expect(lastOutboundText(repository)).toContain('Ho trovato questi orari');
     expect(repository.bookingState()).toMatchObject({
       status: 'slots_proposed',
     });
@@ -220,7 +223,7 @@ describe('WhatsApp backend booking E2E flow', () => {
       voiceEventId: 'voice_event_1',
       audioDurationSecs: 4.2,
     });
-    expect(lastOutboundText(repository)).toContain('Ho trovato questi slot');
+    expect(lastOutboundText(repository)).toContain('Ho trovato questi orari');
     expect(repository.bookingState()).toMatchObject({
       status: 'slots_proposed',
     });
@@ -291,6 +294,7 @@ class InMemoryWhatsAppBookingRepository
     BookingBridgeRepository,
     WhatsAppVoiceRepository
 {
+  replyState: ConversationReplyState = conversationReplyState();
   readonly tenants = new Map<string, TenantResolution>([
     [
       phoneNumberId,
@@ -422,6 +426,10 @@ class InMemoryWhatsAppBookingRepository
 
   async updateInboundMessageAnalysis(input: UpdateInboundMessageAnalysisInput): Promise<void> {
     this.messageAnalyses.push(input);
+  }
+
+  async getConversationReplyState(): Promise<ConversationReplyState> {
+    return this.replyState;
   }
 
   async getTenantMessagingConfig(inputTenantId: string): Promise<TenantMessagingConfig> {
@@ -620,14 +628,14 @@ class InMemoryWhatsAppBookingRepository
     const conversation = this.requireConversation();
     conversation.metadata = {
       ...conversation.metadata,
-      ambrogioBooking: input.state,
+      bookingState: input.state,
     };
   }
 
   async clearConversationBookingState(): Promise<void> {
     const conversation = this.requireConversation();
     const metadata = { ...conversation.metadata };
-    delete metadata.ambrogioBooking;
+    delete metadata.bookingState;
     conversation.metadata = metadata;
   }
 
@@ -653,7 +661,7 @@ class InMemoryWhatsAppBookingRepository
   }
 
   bookingState(): ConversationBookingState | null {
-    const value = this.requireConversation().metadata.ambrogioBooking;
+    const value = this.requireConversation().metadata.bookingState;
 
     return typeof value === 'object' && value !== null ? (value as ConversationBookingState) : null;
   }

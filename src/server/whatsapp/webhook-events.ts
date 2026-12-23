@@ -19,6 +19,8 @@ export type WhatsAppWebhookEvent =
       message: {
         id: string;
         from: string;
+        /** The name the customer set on their WhatsApp profile. */
+        profileName: string | null;
         type: 'text' | 'image' | 'audio' | 'document' | 'location';
         textBody: string | null;
         audio: {
@@ -70,6 +72,7 @@ export function extractWhatsAppWebhookEvents(
             message: {
               id: message.id,
               from: message.from,
+              profileName: profileNameFor(message.from, change.value.contacts),
               type: message.type,
               textBody: message.text?.body ?? null,
               audio: message.audio
@@ -112,6 +115,18 @@ export function extractWhatsAppWebhookEvents(
       return [...messages, ...statuses];
     }),
   );
+}
+
+function profileNameFor(
+  from: string,
+  contacts: Array<{
+    wa_id?: string | undefined;
+    profile?: { name?: string | undefined } | undefined;
+  }> = [],
+): string | null {
+  const contact = contacts.find((candidate) => candidate.wa_id === from);
+
+  return contact?.profile?.name?.trim() || null;
 }
 
 function parseWhatsAppTimestamp(timestamp: string | undefined): Date {

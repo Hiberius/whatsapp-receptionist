@@ -300,13 +300,13 @@ describe('tenant timezone', () => {
     expect(auckland.datePreference?.from.toISOString()).toBe('2026-07-15T22:00:00.000Z');
   });
 
-  it('falls back to Europe/Rome when the tenant timezone is missing', async () => {
+  it('falls back to UTC when the tenant timezone is missing', async () => {
     const result = await extractor.extract({
       text: 'domani alle 10',
       now: new Date('2026-07-14T22:30:00.000Z'),
     });
 
-    expect(result.datePreference?.from.toISOString()).toBe('2026-07-16T08:00:00.000Z');
+    expect(result.datePreference?.from.toISOString()).toBe('2026-07-15T10:00:00.000Z');
   });
 
   it('accounts for the tenant DST offset', async () => {
