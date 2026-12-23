@@ -10,7 +10,8 @@ export const metadata: Metadata = {
 
 /** Codes set by `/auth/callback` when a link does not work. */
 const LINK_PROBLEMS: Readonly<Record<string, string>> = {
-  invalid_link: 'That link has expired or was already used. Ask for a new one.',
+  invalid_link:
+    'That link has expired, was already used, or was opened in a different browser. Ask for a new one here.',
   incomplete_link: 'That link is incomplete. Open it from the email, or ask for a new one.',
 };
 

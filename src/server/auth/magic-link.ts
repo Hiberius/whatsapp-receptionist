@@ -1,6 +1,6 @@
 import { env } from '@/lib/env';
 import { logger } from '@/lib/logging/logger';
-import { createSupabaseAdminClient } from '@/lib/supabase/admin';
+import { createSupabaseServerClient } from '@/lib/supabase/server';
 
 export interface MagicLinkInput {
   readonly email: string;
@@ -58,11 +58,15 @@ export class MagicLinkService {
   }
 }
 
+/**
+ * Asks with the visitor's own client and not with the admin one: it uses PKCE,
+ * so the link comes back with `?code=`, and the proof waits in a cookie. The
+ * admin client gets the session after the `#`, where the server cannot read it.
+ */
 export function createSupabaseMagicLinkSender(): MagicLinkSender {
-  const supabase = createSupabaseAdminClient();
-
   return {
     async send({ email, redirectTo, profile }) {
+      const supabase = await createSupabaseServerClient();
       const { error } = await supabase.auth.signInWithOtp({
         email,
         options: {
