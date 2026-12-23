@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { AppError } from '@/lib/errors/app-error';
 import type {
@@ -319,6 +319,77 @@ describe('WhatsAppOutboxWorker', () => {
     });
   });
 
+  describe('when the message has left', () => {
+    const textJob = (id: string): ClaimedWhatsAppOutboxJob =>
+      outboxJob({ id, payload: { type: 'text', text: { body: `Reply ${id}` } } });
+
+    function createWorker(jobs: ClaimedWhatsAppOutboxJob[]) {
+      const repository = new FakeOutboxRepository(jobs);
+      const sender = new FakeWhatsAppMessageSender();
+      const log = { error: vi.fn() };
+      const worker = new WhatsAppOutboxWorker(repository, sender, {
+        recordRetryDelaysMs: [0, 0],
+        log,
+      });
+
+      return { repository, sender, worker, log };
+    }
+
+    it('records it at the next attempt, without sending it again', async () => {
+      const { repository, sender, worker } = createWorker([textJob('job_1')]);
+      repository.failuresToRecord = 2;
+
+      await expect(worker.processReadyJobs({ now })).resolves.toMatchObject({ sentJobs: 1 });
+      expect(sender.sent).toHaveLength(1);
+      expect(repository.sentJobs).toHaveLength(1);
+    });
+
+    it('never puts it back in the queue, and goes on with the others', async () => {
+      const { repository, sender, worker, log } = createWorker([
+        textJob('job_1'),
+        textJob('job_2'),
+      ]);
+      repository.failuresToRecord = 3;
+
+      await worker.processReadyJobs({ now });
+
+      expect(sender.sent.map(({ body }) => body)).toEqual(['Reply job_1', 'Reply job_2']);
+      expect(repository.retriedJobs).toHaveLength(0);
+      expect(repository.deadLetters).toHaveLength(0);
+      expect(repository.sentJobs.map(({ jobId }) => jobId)).toEqual(['job_2']);
+      expect(log.error).toHaveBeenCalled();
+    });
+  });
+
+  it('does not send a job that another worker has taken over', async () => {
+    const repository = new FakeOutboxRepository([
+      outboxJob({ payload: { type: 'text', text: { body: 'Hello' } } }),
+    ]);
+    repository.isLockLost = true;
+    const sender = new FakeWhatsAppMessageSender();
+
+    await new WhatsAppOutboxWorker(repository, sender).processReadyJobs({ now });
+
+    expect(sender.sent).toHaveLength(0);
+    expect(repository.retriedJobs).toHaveLength(0);
+  });
+
+  it('gives up on a job that stops the worker at every attempt', async () => {
+    const repository = new FakeOutboxRepository([
+      outboxJob({
+        attemptCount: 6,
+        maxAttempts: 5,
+        payload: { type: 'text', text: { body: 'Hello' } },
+      }),
+    ]);
+    const sender = new FakeWhatsAppMessageSender();
+
+    const result = await new WhatsAppOutboxWorker(repository, sender).processReadyJobs({ now });
+
+    expect(result.deadLetterJobs).toBe(1);
+    expect(sender.sent).toHaveLength(0);
+  });
+
   it('treats missing customer service window as closed for free-form text', () => {
     expect(isWhatsAppCustomerServiceWindowOpen(null, now)).toBe(false);
     expect(isWhatsAppCustomerServiceWindowOpen(new Date('2026-04-25T07:59:59.999Z'), now)).toBe(
@@ -362,10 +433,18 @@ class FakeOutboxRepository implements WhatsAppOutboxRepository {
     messageMetadata: Record<string, unknown>;
   }> = [];
 
+  /** Calls to `markJobSent` that fail before one works. */
+  failuresToRecord = 0;
+  isLockLost = false;
+
   constructor(private readonly jobs: ClaimedWhatsAppOutboxJob[]) {}
 
   async claimReadyJobs(): Promise<ClaimedWhatsAppOutboxJob[]> {
     return this.jobs;
+  }
+
+  async markSendStarted(): Promise<boolean> {
+    return !this.isLockLost;
   }
 
   async markJobSent(input: {
@@ -374,6 +453,11 @@ class FakeOutboxRepository implements WhatsAppOutboxRepository {
     providerResponse: unknown;
     messageMetadata: Record<string, unknown>;
   }): Promise<void> {
+    if (this.failuresToRecord > 0) {
+      this.failuresToRecord -= 1;
+      throw new AppError('upstream_error', 'Failed to complete WhatsApp outbox job');
+    }
+
     this.sentJobs.push(input);
   }
 

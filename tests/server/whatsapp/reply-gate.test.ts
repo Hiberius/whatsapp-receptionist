@@ -27,9 +27,10 @@ function createChat(state: Partial<ConversationReplyState>) {
     })),
     updateInboundMessageAnalysis: vi.fn(async () => undefined),
     isCustomerOptedOut: vi.fn(async () => false),
-    insertOutboundMessage: vi.fn(async (_message: InsertOutboundMessageInput) => ({
+    insertOutboundMessage: vi.fn(async (message: InsertOutboundMessageInput) => ({
       messageId: 'reply_1',
       created: true,
+      content: message.content,
     })),
     enqueueOutboundMessage: vi.fn(async () => ({ jobId: 'job_1', created: true })),
     incrementUsage: vi.fn(async () => undefined),

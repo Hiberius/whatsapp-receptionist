@@ -245,7 +245,7 @@ class MinimalRepo implements WhatsAppWebhookRepository {
     input: InsertInboundMessageInput,
   ): Promise<InsertInboundMessageResult> {
     if (this.preInsertedExternalIds.has(input.externalId)) {
-      return { messageId: null, created: false };
+      return { messageId: `msg_${input.externalId}`, created: false };
     }
 
     return { messageId: `msg_${input.externalId}`, created: true };
@@ -277,10 +277,14 @@ class MinimalRepo implements WhatsAppWebhookRepository {
   async upsertCustomerOptOut(): Promise<void> {}
 
   async insertOutboundMessage(
-    _input: InsertOutboundMessageInput,
+    input: InsertOutboundMessageInput,
   ): Promise<InsertOutboundMessageResult> {
     this.outboundCounter += 1;
-    return { messageId: `out_${this.outboundCounter}`, created: true };
+    return {
+      messageId: `out_${this.outboundCounter}`,
+      created: true,
+      content: input.content,
+    };
   }
 
   async enqueueOutboundMessage(

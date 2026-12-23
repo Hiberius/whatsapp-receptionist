@@ -187,7 +187,11 @@ class FakeAutoReplyRepository implements WhatsAppAutoReplyRepository {
     input: InsertOutboundMessageInput,
   ): Promise<InsertOutboundMessageResult> {
     this.outboundMessages.push(input);
-    return { created: true, messageId: `out_${this.outboundMessages.length}` };
+    return {
+      created: true,
+      messageId: `out_${this.outboundMessages.length}`,
+      content: input.content,
+    };
   }
 
   async enqueueOutboundMessage(

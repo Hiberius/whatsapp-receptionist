@@ -1,8 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { conversationReplyState } from '../../helpers/conversation-reply-state';
 
 import { AppError } from '@/lib/errors/app-error';
+import { WhatsAppAutoReplyService } from '@/server/whatsapp/auto-reply';
 import {
   WhatsAppWebhookService,
   type ProcessWhatsAppWebhookContext,
@@ -296,6 +297,48 @@ describe('WhatsAppWebhookService', () => {
   });
 });
 
+/** The database can fail at any step. The provider then sends the event again. */
+describe('WhatsAppWebhookService after a failure halfway', () => {
+  const tenant = { integrationId: 'integration_1', tenantId: 'tenant_1' };
+
+  function createFlakyService() {
+    const repository = new FakeWhatsAppWebhookRepository();
+    repository.tenants.set('phone_123', tenant);
+    repository.tenantConfigs.set('tenant_1', {
+      assistantName: 'Ava',
+      aiDisclosureEnabled: false,
+      autoReplyEnabled: true,
+      defaultLocale: 'en-US',
+    });
+    const autoReplyService = new WhatsAppAutoReplyService(repository, { autoReplyEnabled: true });
+
+    return { repository, service: new WhatsAppWebhookService(repository, { autoReplyService }) };
+  }
+
+  it.each([
+    ['the analysis', 'updateInboundMessageAnalysis'],
+    ['the settings', 'getTenantMessagingConfig'],
+    ['the reply', 'insertOutboundMessage'],
+    ['the queue', 'enqueueOutboundMessage'],
+    ['the last step', 'markWebhookEventProcessed'],
+  ] as const)('answers once when %s fails the first time', async (_what, method) => {
+    const { repository, service } = createFlakyService();
+    vi.spyOn(repository, method).mockRejectedValueOnce(new Error('connection reset'));
+
+    await expect(service.processPayload(textPayload('wamid.1'), context)).rejects.toThrow();
+    await expect(service.processPayload(textPayload('wamid.1'), context)).resolves.toMatchObject({
+      processedEvents: 1,
+    });
+
+    expect(repository.messages).toHaveLength(1);
+    expect(repository.outboundMessages).toHaveLength(1);
+    expect(repository.outboxJobs).toHaveLength(1);
+    expect(repository.outboxJobs[0]?.payload).toMatchObject({
+      text: { body: repository.outboundMessages[0]?.content },
+    });
+  });
+});
+
 function textPayload(messageId: string, body = 'Vorrei prenotare domani', profileName?: string) {
   return WhatsAppWebhookPayloadSchema.parse({
     object: 'whatsapp_business_account',
@@ -419,6 +462,8 @@ class FakeWhatsAppWebhookRepository implements WhatsAppWebhookRepository {
     error: { code: string; message: string },
     tenantId?: string,
   ): Promise<void> {
+    // As in the database: a failed event is accepted when it comes back.
+    this.webhookKeys.clear();
     this.failedEvents.push({
       eventId,
       error,
@@ -446,12 +491,12 @@ class FakeWhatsAppWebhookRepository implements WhatsAppWebhookRepository {
       throw new AppError('upstream_error', 'Transient database failure');
     }
 
-    if (
-      this.messages.some(
-        (message) => message.tenantId === input.tenantId && message.externalId === input.externalId,
-      )
-    ) {
-      return { messageId: null, created: false };
+    const existing = this.messages.findIndex(
+      (message) => message.tenantId === input.tenantId && message.externalId === input.externalId,
+    );
+
+    if (existing >= 0) {
+      return { messageId: `message_${existing + 1}`, created: false };
     }
 
     this.messages.push(input);
@@ -500,12 +545,16 @@ class FakeWhatsAppWebhookRepository implements WhatsAppWebhookRepository {
   async insertOutboundMessage(
     input: InsertOutboundMessageInput,
   ): Promise<InsertOutboundMessageResult> {
-    if (
-      this.outboundMessages.some(
-        (message) => message.tenantId === input.tenantId && message.externalId === input.externalId,
-      )
-    ) {
-      return { messageId: null, created: false };
+    const existing = this.outboundMessages.findIndex(
+      (message) => message.tenantId === input.tenantId && message.externalId === input.externalId,
+    );
+
+    if (existing >= 0) {
+      return {
+        messageId: `outbound_${existing + 1}`,
+        created: false,
+        content: this.outboundMessages[existing]?.content ?? '',
+      };
     }
 
     this.outboundMessages.push(input);
@@ -513,6 +562,7 @@ class FakeWhatsAppWebhookRepository implements WhatsAppWebhookRepository {
     return {
       messageId: `outbound_${this.outboundMessages.length}`,
       created: true,
+      content: input.content,
     };
   }
 

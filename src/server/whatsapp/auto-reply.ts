@@ -1,5 +1,4 @@
 import { env } from '@/lib/env';
-import { logger } from '@/lib/logging/logger';
 import type { BookingBridgeService } from '@/server/ai/booking-bridge';
 import {
   createEscalationService,
@@ -55,7 +54,6 @@ export type WhatsAppAutoReplyResult = {
     | 'tenant_gate_disabled'
     | 'no_reply_plan'
     | 'opted_out'
-    | 'duplicate_outbound'
     | 'guardrail'
     | 'usage_limit_reached'
     /** A person took over, the AI was switched off, or the thread is spam. */
@@ -92,17 +90,26 @@ export interface WhatsAppAutoReplyHandler {
   handleInboundMessage(input: WhatsAppAutoReplyInput): Promise<WhatsAppAutoReplyResult>;
 }
 
+/** Everything that decides whether we answer, and how. */
+type ReplySituation = {
+  config: TenantMessagingConfig;
+  conversation: ConversationReplyState;
+  guardrail: AutoReplyGuardrail | null;
+  blockedBy: WhatsAppAutoReplyResult['skippedReason'];
+};
+
+const pausedClassification: IntentClassification = {
+  intent: 'other',
+  confidence: 1,
+  matchedSignals: ['ai_paused'],
+};
+
 type AutoReplyGuardrail = {
   code: 'empty_voice_transcript' | 'low_voice_transcript_confidence' | 'sensitive_handoff';
   intent: IntentClassification['intent'];
   confidence: number;
   reason: string;
 };
-
-/** The part of Pino used here, small enough to fake in tests. */
-export interface AutoReplyLogger {
-  error(obj: Record<string, unknown>, msg: string): void;
-}
 
 export class WhatsAppAutoReplyService implements WhatsAppAutoReplyHandler {
   private readonly autoReplyEnabled: boolean;
@@ -111,7 +118,6 @@ export class WhatsAppAutoReplyService implements WhatsAppAutoReplyHandler {
   private readonly voiceTranscriptMinConfidence: number;
   private readonly usageLimits: UsageLimitsService | null;
   private readonly escalation: ConversationEscalator | null;
-  private readonly log: AutoReplyLogger;
 
   constructor(
     private readonly repository: WhatsAppAutoReplyRepository,
@@ -122,7 +128,6 @@ export class WhatsAppAutoReplyService implements WhatsAppAutoReplyHandler {
       voiceTranscriptMinConfidence?: number;
       usageLimits?: UsageLimitsService;
       escalation?: ConversationEscalator;
-      log?: AutoReplyLogger;
     } = {},
   ) {
     this.autoReplyEnabled = options.autoReplyEnabled ?? env.AI_AUTOREPLY_ENABLED;
@@ -132,27 +137,49 @@ export class WhatsAppAutoReplyService implements WhatsAppAutoReplyHandler {
       options.voiceTranscriptMinConfidence ?? env.VOICE_STT_MIN_CONFIDENCE;
     this.usageLimits = options.usageLimits ?? null;
     this.escalation = options.escalation ?? createDefaultEscalation(repository);
-    this.log = options.log ?? logger;
   }
 
   async handleInboundMessage(input: WhatsAppAutoReplyInput): Promise<WhatsAppAutoReplyResult> {
+    const [config, conversation] = await Promise.all([
+      this.repository.getTenantMessagingConfig(input.tenantId),
+      this.repository.getConversationReplyState({
+        tenantId: input.tenantId,
+        conversationId: input.conversationId,
+      }),
+    ]);
+
+    if (conversation.status === 'spam') {
+      return this.recordWithoutReply(input, pausedClassification, { skippedReason: 'ai_paused' });
+    }
+
     const guardrail = evaluateAutoReplyGuardrail(input, {
       voiceTranscriptMinConfidence: this.voiceTranscriptMinConfidence,
     });
-    const result = await this.analyzeAndReply(input, guardrail);
-    await this.escalateIfNeeded(input, guardrail, result);
+    const silencedBy = isAiPaused(conversation)
+      ? 'ai_paused'
+      : await this.reasonToStaySilent(input, config);
+    const situation: ReplySituation = {
+      config,
+      conversation,
+      guardrail,
+      // An emergency gets its notice even when the plan has run out.
+      blockedBy: silencedBy ?? (guardrail ? null : await this.planLimit(input)),
+    };
+    const result = await this.analyzeAndReply(input, situation);
+    await this.escalateIfNeeded(input, situation, result);
 
     return result;
   }
 
   /**
-   * A failed handoff must not fail the webhook: the message is already analysed
-   * and the reply may already be queued. Throwing here would process the whole
-   * message again because of a notification.
+   * An error here reaches the provider, which sends the message again. That is
+   * safe, because no step writes to the customer twice, and it is better than an
+   * emergency that nobody was told about. A failed email or notice is not an
+   * error: the conversation is already marked in the inbox.
    */
   private async escalateIfNeeded(
     input: WhatsAppAutoReplyInput,
-    guardrail: AutoReplyGuardrail | null,
+    { config, conversation, guardrail, blockedBy }: ReplySituation,
     result: WhatsAppAutoReplyResult,
   ): Promise<void> {
     const needsPerson =
@@ -162,33 +189,30 @@ export class WhatsAppAutoReplyService implements WhatsAppAutoReplyHandler {
       return;
     }
 
-    try {
-      await this.escalation.escalate({
-        tenantId: input.tenantId,
-        conversationId: input.conversationId,
-        customerIdentifier: input.customerIdentifier,
-        inboundExternalId: input.inboundExternalId,
-        messageText: input.text,
-        occurredAt: input.occurredAt,
-        reason: toEscalationReason(guardrail, result),
-        aiReplied: result.queued,
-        ...(result.handoffReason ? { detail: result.handoffReason } : {}),
-      });
-    } catch (error) {
-      this.log.error(
-        {
-          err: error,
-          tenantId: input.tenantId,
-          conversationId: input.conversationId,
-        },
-        'Escalation failed for inbound WhatsApp message',
-      );
-    }
+    const mustIntroduceItself =
+      config.aiDisclosureEnabled && needsDisclosure(conversation, input.occurredAt);
+
+    await this.escalation.escalate({
+      tenantId: input.tenantId,
+      conversationId: input.conversationId,
+      customerIdentifier: input.customerIdentifier,
+      inboundExternalId: input.inboundExternalId,
+      messageText: input.text,
+      occurredAt: input.occurredAt,
+      reason: toEscalationReason(guardrail, result),
+      aiReplied: result.queued,
+      // Staff hear about an emergency in any case. The customer gets no automatic
+      // message when the business, or the customer, turned them off.
+      mayWriteToCustomer: blockedBy === null || blockedBy === 'usage_limit_reached',
+      locale: config.defaultLocale,
+      introduceAs: mustIntroduceItself ? config.assistantName : null,
+      ...(result.handoffReason ? { detail: result.handoffReason } : {}),
+    });
   }
 
   private async analyzeAndReply(
     input: WhatsAppAutoReplyInput,
-    guardrail: AutoReplyGuardrail | null,
+    { config, conversation, guardrail, blockedBy }: ReplySituation,
   ): Promise<WhatsAppAutoReplyResult> {
     if (guardrail) {
       return this.recordWithoutReply(input, guardrailToClassification(guardrail), {
@@ -197,27 +221,13 @@ export class WhatsAppAutoReplyService implements WhatsAppAutoReplyHandler {
       });
     }
 
-    const [config, conversation] = await Promise.all([
-      this.repository.getTenantMessagingConfig(input.tenantId),
-      this.repository.getConversationReplyState({
-        tenantId: input.tenantId,
-        conversationId: input.conversationId,
-      }),
-    ]);
-
     // A person is handling the thread: no answer, and no tokens spent either.
-    if (isAiPaused(conversation)) {
-      return this.recordWithoutReply(
-        input,
-        { intent: 'other', confidence: 1, matchedSignals: ['ai_paused'] },
-        { skippedReason: 'ai_paused' },
-      );
+    if (blockedBy === 'ai_paused') {
+      return this.recordWithoutReply(input, pausedClassification, { skippedReason: blockedBy });
     }
 
     // Checked before the booking flow runs: it must not book an appointment
     // that the customer will never hear about.
-    const blockedBy = await this.reasonNotToReply(input, config);
-
     if (blockedBy) {
       const classification = await this.replyOrchestrator.classify({
         text: input.text,
@@ -244,7 +254,8 @@ export class WhatsAppAutoReplyService implements WhatsAppAutoReplyHandler {
     return this.queueReply(input, replyPlan);
   }
 
-  private async reasonNotToReply(
+  /** Automatic messages are off, for this business or for this customer. */
+  private async reasonToStaySilent(
     input: WhatsAppAutoReplyInput,
     config: TenantMessagingConfig,
   ): Promise<WhatsAppAutoReplyResult['skippedReason']> {
@@ -262,10 +273,12 @@ export class WhatsAppAutoReplyService implements WhatsAppAutoReplyHandler {
       customerIdentifier: input.customerIdentifier,
     });
 
-    if (optedOut) {
-      return 'opted_out';
-    }
+    return optedOut ? 'opted_out' : null;
+  }
 
+  private async planLimit(
+    input: WhatsAppAutoReplyInput,
+  ): Promise<WhatsAppAutoReplyResult['skippedReason']> {
     const usage = await this.usageLimits?.checkAutoReplyAllowed({
       tenantId: input.tenantId,
       requireVoiceQuota: input.source === 'voice_transcript',
@@ -327,23 +340,24 @@ export class WhatsAppAutoReplyService implements WhatsAppAutoReplyHandler {
       metadata,
     });
 
-    if (!outbound.created || !outbound.messageId) {
-      return { ...outcome, queued: false, skippedReason: 'duplicate_outbound' };
+    if (outbound.created) {
+      await this.repository.incrementUsage({
+        tenantId: input.tenantId,
+        metricMonth: toMetricMonth(input.occurredAt),
+        messagesDelta: 1,
+        aiCostCentsDelta: 0,
+      });
     }
 
-    await this.repository.incrementUsage({
-      tenantId: input.tenantId,
-      metricMonth: toMetricMonth(input.occurredAt),
-      messagesDelta: 1,
-      aiCostCentsDelta: 0,
-    });
+    // One message never gets two jobs, so this also completes an attempt that
+    // stopped halfway. It sends the text that was saved, not the new one.
     await this.repository.enqueueOutboundMessage({
       tenantId: input.tenantId,
       messageId: outbound.messageId,
       recipientIdentifier: input.customerIdentifier,
       payload: {
         type: 'text',
-        text: { body: replyText, previewUrl: false },
+        text: { body: outbound.content, previewUrl: false },
         metadata,
       },
     });

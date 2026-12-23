@@ -32,6 +32,8 @@ export type ProcessWhatsAppWebhookResult = {
   failedEvents: number;
 };
 
+type InboundMessageEvent = Extract<WhatsAppWebhookEvent, { kind: 'message' }>;
+
 export class WhatsAppWebhookService {
   private readonly autoReplyService: WhatsAppAutoReplyService;
   // Optional: counts this month's conversations. Tests can pass null.
@@ -177,10 +179,7 @@ export class WhatsAppWebhookService {
     }
   }
 
-  private async processInboundMessage(
-    event: Extract<WhatsAppWebhookEvent, { kind: 'message' }>,
-    tenantId: string,
-  ): Promise<void> {
+  private async processInboundMessage(event: InboundMessageEvent, tenantId: string): Promise<void> {
     const conversation = await this.repository.upsertConversation({
       tenantId,
       channel: 'whatsapp',
@@ -217,92 +216,98 @@ export class WhatsAppWebhookService {
         metricMonth: toMetricMonth(event.occurredAt),
         messagesDelta: 1,
       });
-
-      if (this.usageLimits && inserted.messageId) {
-        await this.usageLimits.registerInboundConversation({
-          tenantId,
-          conversationId: conversation.conversationId,
-          messageId: inserted.messageId,
-          now: event.occurredAt,
-        });
-      }
-
-      if (inserted.messageId && event.message.textBody) {
-        if (isWhatsAppOptOutCommand(event.message.textBody)) {
-          await this.repository.upsertCustomerOptOut({
-            tenantId,
-            channel: 'whatsapp',
-            customerIdentifier: event.message.from,
-            reason: 'keyword_stop',
-            optedOutAt: event.occurredAt,
-          });
-          await this.repository.updateInboundMessageAnalysis({
-            tenantId,
-            messageId: inserted.messageId,
-            intent: 'other',
-            confidence: 1,
-            tokensUsed: 0,
-            costCents: 0,
-            metadata: {
-              optOut: {
-                reason: 'keyword_stop',
-                keyword: event.message.textBody,
-              },
-            },
-          });
-          await this.enqueueOptOutConfirmation({
-            tenantId,
-            conversationId: conversation.conversationId,
-            customerIdentifier: event.message.from,
-            inboundExternalId: event.externalId,
-            messageId: inserted.messageId,
-            text: event.message.textBody,
-            occurredAt: event.occurredAt,
-          });
-
-          return;
-        }
-
-        await this.autoReplyService.handleInboundMessage({
-          tenantId,
-          conversationId: conversation.conversationId,
-          inboundMessageId: inserted.messageId,
-          inboundExternalId: event.externalId,
-          customerIdentifier: event.message.from,
-          text: event.message.textBody,
-          occurredAt: event.occurredAt,
-          source: 'text',
-          provider: event.provider,
-          whatsappMessageId: event.message.id,
-          phoneNumberId: event.phoneNumberId,
-          displayPhoneNumber: event.displayPhoneNumber,
-          existingMetadata: {
-            provider: event.provider,
-            whatsappMessageId: event.message.id,
-            phoneNumberId: event.phoneNumberId,
-            displayPhoneNumber: event.displayPhoneNumber,
-          },
-        });
-      }
-
-      if (inserted.messageId && event.message.audio) {
-        await this.repository.enqueueVoiceProcessingJob({
-          tenantId,
-          messageId: inserted.messageId,
-          mediaId: event.message.audio.id,
-          mediaMimeType: event.message.audio.mimeType,
-          mediaSha256: event.message.audio.sha256,
-          payload: {
-            provider: event.provider,
-            whatsappMessageId: event.message.id,
-            phoneNumberId: event.phoneNumberId,
-            displayPhoneNumber: event.displayPhoneNumber,
-            customerIdentifier: event.message.from,
-            audio: event.message.audio,
-          },
-        });
-      }
+      await this.usageLimits?.registerInboundConversation({
+        tenantId,
+        conversationId: conversation.conversationId,
+        messageId: inserted.messageId,
+        now: event.occurredAt,
+      });
     }
+
+    // The provider sends an event again when something here failed. The message
+    // is saved by then, and the reply may still be missing: every step below can
+    // run twice without writing to the customer twice.
+    await this.answer(event, {
+      tenantId,
+      conversationId: conversation.conversationId,
+      messageId: inserted.messageId,
+    });
+  }
+
+  private async answer(
+    event: InboundMessageEvent,
+    saved: { tenantId: string; conversationId: string; messageId: string },
+  ): Promise<void> {
+    const { message } = event;
+    const source = {
+      provider: event.provider,
+      whatsappMessageId: message.id,
+      phoneNumberId: event.phoneNumberId,
+      displayPhoneNumber: event.displayPhoneNumber,
+    };
+
+    if (message.audio) {
+      await this.repository.enqueueVoiceProcessingJob({
+        tenantId: saved.tenantId,
+        messageId: saved.messageId,
+        mediaId: message.audio.id,
+        mediaMimeType: message.audio.mimeType,
+        mediaSha256: message.audio.sha256,
+        payload: { ...source, customerIdentifier: message.from, audio: message.audio },
+      });
+    }
+
+    if (!message.textBody) {
+      return;
+    }
+
+    if (isWhatsAppOptOutCommand(message.textBody)) {
+      await this.optOut(event, saved, message.textBody);
+      return;
+    }
+
+    await this.autoReplyService.handleInboundMessage({
+      ...source,
+      tenantId: saved.tenantId,
+      conversationId: saved.conversationId,
+      inboundMessageId: saved.messageId,
+      inboundExternalId: event.externalId,
+      customerIdentifier: message.from,
+      text: message.textBody,
+      occurredAt: event.occurredAt,
+      source: 'text',
+      existingMetadata: source,
+    });
+  }
+
+  private async optOut(
+    event: InboundMessageEvent,
+    saved: { tenantId: string; conversationId: string; messageId: string },
+    text: string,
+  ): Promise<void> {
+    await this.repository.upsertCustomerOptOut({
+      tenantId: saved.tenantId,
+      channel: 'whatsapp',
+      customerIdentifier: event.message.from,
+      reason: 'keyword_stop',
+      optedOutAt: event.occurredAt,
+    });
+    await this.repository.updateInboundMessageAnalysis({
+      tenantId: saved.tenantId,
+      messageId: saved.messageId,
+      intent: 'other',
+      confidence: 1,
+      tokensUsed: 0,
+      costCents: 0,
+      metadata: { optOut: { reason: 'keyword_stop', keyword: text } },
+    });
+    await this.enqueueOptOutConfirmation({
+      ...saved,
+      customerIdentifier: event.message.from,
+      inboundExternalId: event.externalId,
+      text,
+      occurredAt: event.occurredAt,
+    });
   }
 
   private async enqueueOptOutConfirmation(input: {
@@ -330,20 +335,13 @@ export class WhatsAppWebhookService {
       },
     });
 
-    if (!outbound.created || !outbound.messageId) {
-      return;
-    }
-
     await this.repository.enqueueOutboundMessage({
       tenantId: input.tenantId,
       messageId: outbound.messageId,
       recipientIdentifier: input.customerIdentifier,
       payload: {
         type: 'text',
-        text: {
-          body,
-          previewUrl: false,
-        },
+        text: { body: outbound.content, previewUrl: false },
         metadata: {
           source: 'whatsapp_opt_out_confirmation',
           inboundMessageId: input.messageId,

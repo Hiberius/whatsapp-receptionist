@@ -31,7 +31,7 @@ import {
   type EmailSender,
   type MailerLogger,
 } from '@/server/notifications/mailer';
-import { messagesFor } from '@/server/messages';
+import { messagesFor, withDisclosure } from '@/server/messages';
 import type {
   EnqueueOutboundMessageInput,
   EnqueueOutboundMessageResult,
@@ -66,6 +66,10 @@ export const escalateConversationInputSchema = z
     ]),
     /** `true` when a reply is already on its way: a second message would be too much. */
     aiReplied: z.boolean(),
+    /** `false` when automatic messages are off for this business or this customer. */
+    mayWriteToCustomer: z.boolean().optional(),
+    /** The name to sign with, when the notice is the first thing the AI writes. */
+    introduceAs: z.string().nullable().optional(),
     /** Tenant locale: used when the message does not reveal the customer's language. */
     locale: z.string().optional(),
     /** What the AI could not solve, in its own words. */
@@ -185,8 +189,14 @@ const EMAIL_SUBJECT_MAX_LENGTH = 200;
 const EMAIL_MESSAGE_MAX_LENGTH = 2000;
 const PAUSED_NOTE =
   'The AI stays silent in this conversation until you set it back to active in the dashboard.';
-const BRAND_TEAL = '#0d766e';
-const BRAND_MUTED = '#5e6b64';
+const noEmail: EscalationNotificationOutcome = {
+  recipientConfigured: false,
+  attempted: false,
+  delivered: false,
+};
+const BRAND_ACCENT = '#d12d6c';
+const BRAND_MUTED = '#6b6269';
+const BRAND_PAPER = '#f6f4f1';
 
 // ---------- Service ----------
 
@@ -218,7 +228,12 @@ export class EscalationService implements ConversationEscalator {
         escalated: false,
         alreadyEscalated: true,
         customerNotified: false,
-        email: { recipientConfigured: false, attempted: false, delivered: false },
+        // Somebody may have asked for a call two days ago. If they write about an
+        // emergency now, the first email is not enough.
+        email:
+          input.reason === 'sensitive_handoff'
+            ? await this.notifyOperator(input, conversation, { customerNotified: false })
+            : noEmail,
       };
     }
 
@@ -237,7 +252,7 @@ export class EscalationService implements ConversationEscalator {
         escalated: false,
         alreadyEscalated: true,
         customerNotified: false,
-        email: { recipientConfigured: false, attempted: false, delivered: false },
+        email: noEmail,
       };
     }
 
@@ -253,9 +268,10 @@ export class EscalationService implements ConversationEscalator {
       'Conversation escalated to human operator',
     );
 
-    const customerNotified = input.aiReplied
-      ? false
-      : await this.notifyCustomer(input, conversation, escalatedAt);
+    const customerNotified =
+      input.aiReplied || input.mayWriteToCustomer === false
+        ? false
+        : await this.notifyCustomer(input, conversation, escalatedAt);
     const email = await this.notifyOperator(input, conversation, { customerNotified });
 
     return {
@@ -278,7 +294,11 @@ export class EscalationService implements ConversationEscalator {
     }
 
     const language = detectLanguage(input.messageText) ?? languageFromLocale(input.locale);
-    const body = customerNoticeFor(input.reason, language);
+    const body = withDisclosure(customerNoticeFor(input.reason, language), {
+      assistantName: input.introduceAs ?? '',
+      enabled: Boolean(input.introduceAs),
+      language,
+    });
     const metadata = {
       source: 'escalation_notice',
       reason: input.reason,
@@ -296,17 +316,13 @@ export class EscalationService implements ConversationEscalator {
         metadata,
       });
 
-      if (!outbound.created || !outbound.messageId) {
-        return false;
-      }
-
       const job = await notifier.enqueueOutboundMessage({
         tenantId: input.tenantId,
         messageId: outbound.messageId,
         recipientIdentifier: conversation.customerIdentifier,
         payload: {
           type: 'text',
-          text: { body, previewUrl: false },
+          text: { body: outbound.content, previewUrl: false },
           metadata,
         },
       });
@@ -457,11 +473,11 @@ export function buildEscalationEmail(input: EscalationEmailInput): {
     `<tr><td style="color:${BRAND_MUTED};">Customer:</td><td><strong>${escapeHtml(customer)}</strong></td></tr>`,
     `<tr><td style="color:${BRAND_MUTED};">Received:</td><td>${escapeHtml(receivedAt)}</td></tr>`,
     `</table>`,
-    `<blockquote style="margin:0 0 16px;padding:12px 16px;border-left:3px solid ${BRAND_TEAL};background:#f3f7f5;">${
+    `<blockquote style="margin:0 0 16px;padding:12px 16px;border-radius:8px;background:${BRAND_PAPER};">${
       excerpt.length > 0 ? escapeHtml(excerpt) : '<em>no text available</em>'
     }</blockquote>`,
     `<p>${escapeHtml(statusLine)}</p>`,
-    `<p><a href="${escapeHtml(input.conversationUrl)}" style="display:inline-block;padding:12px 24px;background:${BRAND_TEAL};color:#fff;text-decoration:none;border-radius:8px;font-weight:600;">Open the conversation</a></p>`,
+    `<p><a href="${escapeHtml(input.conversationUrl)}" style="display:inline-block;padding:12px 24px;background:${BRAND_ACCENT};color:#fff;text-decoration:none;border-radius:8px;font-weight:600;">Open the conversation</a></p>`,
     `<p style="color:${BRAND_MUTED};font-size:13px;">${PAUSED_NOTE}</p>`,
   ].join('\n');
 

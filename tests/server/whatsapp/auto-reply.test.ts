@@ -225,6 +225,7 @@ class FakeAutoReplyRepository implements WhatsAppAutoReplyRepository {
     return {
       messageId: `outbound_${this.outboundMessages.length}`,
       created: true,
+      content: input.content,
     };
   }
 

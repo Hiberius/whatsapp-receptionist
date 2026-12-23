@@ -224,6 +224,10 @@ class FakeOutboxRepository implements WhatsAppOutboxRepository {
     return this.jobs;
   }
 
+  async markSendStarted(): Promise<boolean> {
+    return true;
+  }
+
   async markJobSent(input: { jobId: string }): Promise<void> {
     this.sentJobs.push({ jobId: input.jobId });
   }

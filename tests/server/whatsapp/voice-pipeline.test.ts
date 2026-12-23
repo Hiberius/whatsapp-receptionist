@@ -194,6 +194,28 @@ describe('WhatsAppVoicePipelineWorker', () => {
       },
     });
   });
+
+  it.each([
+    ['cannot be downloaded', 5],
+    ['stops the worker at every attempt', 6],
+  ])('hands a voice note over to a person when it %s', async (_why, attemptCount) => {
+    const repository = new FakeVoiceRepository([voiceJob({ attemptCount, maxAttempts: 5 })]);
+    const mediaDownloader = new FakeMediaDownloader();
+    mediaDownloader.failures.push(new AppError('upstream_error', 'Media not found'));
+    const autoReplyHandler = new FakeAutoReplyHandler();
+    const worker = new WhatsAppVoicePipelineWorker(
+      repository,
+      mediaDownloader,
+      new FakeTenantMediaStorage(),
+      new FakeVoiceTranscriber(),
+      { autoReplyHandler },
+    );
+
+    await expect(worker.processReadyJobs({ now })).resolves.toMatchObject({ deadLetterJobs: 1 });
+    expect(mediaDownloader.downloads).toHaveLength(0);
+    // No text: the reply service tells a person, and tells the customer about it.
+    expect(autoReplyHandler.calls).toMatchObject([{ source: 'voice_transcript', text: '' }]);
+  });
 });
 
 function voiceJob(overrides: Partial<ClaimedWhatsAppVoiceJob> = {}): ClaimedWhatsAppVoiceJob {

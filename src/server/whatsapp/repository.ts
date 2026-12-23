@@ -47,7 +47,8 @@ export type InsertInboundMessageInput = {
 };
 
 export type InsertInboundMessageResult = {
-  messageId: string | null;
+  messageId: string;
+  /** `false` when an earlier attempt saved it: what comes next may still be missing. */
   created: boolean;
 };
 
@@ -85,8 +86,10 @@ export type InsertOutboundMessageInput = {
 };
 
 export type InsertOutboundMessageResult = {
-  messageId: string | null;
+  messageId: string;
   created: boolean;
+  /** The text that is saved. After a failed attempt it can differ from the new one. */
+  content: string;
 };
 
 export type EnqueueOutboundMessageInput = {
@@ -411,10 +414,31 @@ export class SupabaseWhatsAppWebhookRepository implements WhatsAppWebhookReposit
       throw toRepositoryError('Failed to insert inbound WhatsApp message', error);
     }
 
-    return {
-      messageId: (data?.id as string | undefined) ?? null,
-      created: Boolean(data?.id),
-    };
+    if (data) {
+      return { messageId: data.id as string, created: true };
+    }
+
+    const { id } = await this.readMessageByExternalId(input);
+
+    return { messageId: id, created: false };
+  }
+
+  private async readMessageByExternalId(input: {
+    tenantId: string;
+    externalId: string;
+  }): Promise<{ id: string; content: string | null }> {
+    const { data, error } = await this.supabase
+      .from('messages')
+      .select('id, content')
+      .eq('tenant_id', input.tenantId)
+      .eq('external_id', input.externalId)
+      .single();
+
+    if (error) {
+      throw toRepositoryError('Failed to read the message saved before', error);
+    }
+
+    return data as { id: string; content: string | null };
   }
 
   async updateInboundMessageAnalysis(input: UpdateInboundMessageAnalysisInput): Promise<void> {
@@ -567,9 +591,16 @@ export class SupabaseWhatsAppWebhookRepository implements WhatsAppWebhookReposit
       throw toRepositoryError('Failed to insert outbound WhatsApp message', error);
     }
 
+    if (data) {
+      return { messageId: data.id as string, created: true, content: input.content };
+    }
+
+    const existing = await this.readMessageByExternalId(input);
+
     return {
-      messageId: (data?.id as string | undefined) ?? null,
-      created: Boolean(data?.id),
+      messageId: existing.id,
+      created: false,
+      content: existing.content ?? input.content,
     };
   }
 

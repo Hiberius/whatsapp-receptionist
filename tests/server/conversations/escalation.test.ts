@@ -153,9 +153,9 @@ describe('EscalationService', () => {
       conversationId: 'conversation_1',
       customerIdentifier: '393331112233',
       inboundExternalId: 'message:wamid.2',
-      messageText: 'ho ancora dolore forte',
+      messageText: 'mi richiamate?',
       occurredAt,
-      reason: 'sensitive_handoff',
+      reason: 'human_handoff_intent',
       aiReplied: false,
     });
 
@@ -163,6 +163,32 @@ describe('EscalationService', () => {
     expect(world.repository.markCalls).toHaveLength(0);
     expect(world.emailSender.sent).toHaveLength(0);
     expect(world.notifier.inserted).toHaveLength(0);
+  });
+
+  it('emails the staff again when an emergency reaches a conversation that is already waiting', async () => {
+    const world = createWorld({ status: 'escalated' });
+    const message = {
+      tenantId: 'tenant_1',
+      conversationId: 'conversation_1',
+      customerIdentifier: '393331112233',
+      inboundExternalId: 'message:wamid.2',
+      occurredAt,
+      aiReplied: false,
+    };
+
+    await world.service.escalate({
+      ...message,
+      messageText: 'my face is swollen and I cannot breathe',
+      reason: 'sensitive_handoff',
+    });
+    await world.service.escalate({
+      ...message,
+      messageText: 'can somebody call me?',
+      reason: 'human_handoff_intent',
+    });
+
+    expect(world.emailSender.sent).toHaveLength(1);
+    expect(world.emailSender.sent[0]?.text).toContain('I cannot breathe');
   });
 
   it('reports already escalated when a concurrent writer wins the status transition', async () => {
@@ -325,26 +351,89 @@ describe('WhatsAppAutoReplyService escalation wiring', () => {
     expect(world.emailSender.sent).toHaveLength(0);
   });
 
-  it('does not fail the inbound message when the escalation blows up', async () => {
+  it('fails when the handoff could not be saved, so the provider sends the message again', async () => {
     const world = createWorld();
     world.repository.failWith = new Error('supabase unreachable');
-    const repository = new FakeAutoReplyRepository();
-    const log = new FakeLogger();
+    const service = new WhatsAppAutoReplyService(new FakeAutoReplyRepository(), {
+      autoReplyEnabled: true,
+      replyOrchestrator: new ReplyOrchestrator(),
+      escalation: world.service,
+    });
+    const message = { ...baseInput(), text: 'emergenza, sto sanguinando' };
+
+    await expect(service.handleInboundMessage(message)).rejects.toThrow('supabase unreachable');
+
+    world.repository.failWith = null;
+    await service.handleInboundMessage(message);
+
+    expect(world.emailSender.sent).toHaveLength(1);
+    expect(world.notifier.enqueued).toHaveLength(1);
+  });
+
+  it.each([
+    ['the business turned automatic replies off', { config: { autoReplyEnabled: false } }],
+    ['the customer opted out', { optedOut: true }],
+    ['a person is replying', { state: { aiEnabled: false } }],
+  ])('tells the staff about an emergency, and not the customer, when %s', async (_why, setup) => {
+    const world = createWorld();
+    const repository = new FakeAutoReplyRepository(setup);
     const service = new WhatsAppAutoReplyService(repository, {
       autoReplyEnabled: true,
       replyOrchestrator: new ReplyOrchestrator(),
       escalation: world.service,
-      log,
     });
 
-    const result = await service.handleInboundMessage({
-      ...baseInput(),
-      text: 'emergenza, sto sanguinando',
+    await service.handleInboundMessage({ ...baseInput(), text: 'non riesco a respirare' });
+
+    expect(world.emailSender.sent[0]?.text).toContain('the customer has received no answer');
+    expect(world.notifier.inserted).toHaveLength(0);
+    expect(repository.outboundMessages).toHaveLength(0);
+  });
+
+  it('leaves spam alone, whatever it says', async () => {
+    const world = createWorld({ status: 'spam' });
+    const service = new WhatsAppAutoReplyService(
+      new FakeAutoReplyRepository({ state: { status: 'spam' } }),
+      { autoReplyEnabled: true, escalation: world.service },
+    );
+
+    await service.handleInboundMessage({ ...baseInput(), text: 'URGENT!!! you won an iPhone' });
+
+    expect(world.repository.conversations.get('tenant_1:conversation_1')?.status).toBe('spam');
+    expect(world.emailSender.sent).toHaveLength(0);
+  });
+
+  it('says that it is an AI in the notice too, once a day', async () => {
+    const world = createWorld();
+    const service = new WhatsAppAutoReplyService(new FakeAutoReplyRepository(), {
+      autoReplyEnabled: true,
+      escalation: world.service,
+    });
+    await service.handleInboundMessage({ ...baseInput(), text: 'I cannot breathe' });
+
+    const later = createWorld();
+    const laterService = new WhatsAppAutoReplyService(
+      new FakeAutoReplyRepository({ state: { lastAiReplyAt: occurredAt } }),
+      { autoReplyEnabled: true, escalation: later.service },
+    );
+    await laterService.handleInboundMessage({ ...baseInput(), text: 'I cannot breathe' });
+
+    expect(world.notifier.inserted[0]?.content).toMatch(
+      /^Hi, I'm Ava, the AI assistant here\. I have read your message/,
+    );
+    expect(later.notifier.inserted[0]?.content).toMatch(/^I have read your message/);
+  });
+
+  it('writes to an Italian business in Italian when the voice note is empty', async () => {
+    const world = createWorld();
+    const service = new WhatsAppAutoReplyService(new FakeAutoReplyRepository(), {
+      autoReplyEnabled: true,
+      escalation: world.service,
     });
 
-    expect(result).toMatchObject({ analyzed: true, skippedReason: 'guardrail' });
-    expect(log.errors).toHaveLength(1);
-    expect(repository.messageAnalyses).toHaveLength(1);
+    await service.handleInboundMessage({ ...baseInput(), text: '' });
+
+    expect(world.notifier.inserted[0]?.content).toContain('Non sono riuscito ad ascoltare');
   });
 });
 
@@ -491,8 +580,9 @@ class FakeCustomerNotifier implements EscalationCustomerNotifier {
     this.inserted.push(input);
 
     return {
-      messageId: this.insertCreated ? `outbound_${this.inserted.length}` : null,
+      messageId: `outbound_${this.inserted.length}`,
       created: this.insertCreated,
+      content: input.content,
     };
   }
 
@@ -528,7 +618,6 @@ class FakeLogger {
  * tell which of the two the customer received.
  */
 class FakeAutoReplyRepository implements WhatsAppAutoReplyRepository {
-  replyState: ConversationReplyState = conversationReplyState();
   readonly messageAnalyses: UpdateInboundMessageAnalysisInput[] = [];
   readonly outboundMessages: InsertOutboundMessageInput[] = [];
   readonly outboxJobs: EnqueueOutboundMessageInput[] = [];
@@ -539,8 +628,16 @@ class FakeAutoReplyRepository implements WhatsAppAutoReplyRepository {
     aiCostCentsDelta?: number;
   }> = [];
 
+  constructor(
+    private readonly setup: {
+      state?: Partial<ConversationReplyState>;
+      config?: Partial<TenantMessagingConfig>;
+      optedOut?: boolean;
+    } = {},
+  ) {}
+
   async getConversationReplyState(): Promise<ConversationReplyState> {
-    return this.replyState;
+    return conversationReplyState(this.setup.state);
   }
 
   async getTenantMessagingConfig(): Promise<TenantMessagingConfig> {
@@ -549,6 +646,7 @@ class FakeAutoReplyRepository implements WhatsAppAutoReplyRepository {
       aiDisclosureEnabled: true,
       autoReplyEnabled: true,
       defaultLocale: 'it-IT',
+      ...this.setup.config,
     };
   }
 
@@ -557,7 +655,7 @@ class FakeAutoReplyRepository implements WhatsAppAutoReplyRepository {
   }
 
   async isCustomerOptedOut(): Promise<boolean> {
-    return false;
+    return this.setup.optedOut ?? false;
   }
 
   async insertOutboundMessage(
@@ -568,6 +666,7 @@ class FakeAutoReplyRepository implements WhatsAppAutoReplyRepository {
     return {
       messageId: `auto_reply_${this.outboundMessages.length}`,
       created: true,
+      content: input.content,
     };
   }
 

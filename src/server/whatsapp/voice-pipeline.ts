@@ -1,5 +1,6 @@
 import { AppError, toAppError } from '@/lib/errors/app-error';
 import { transcribeVoiceMessage, type VoiceTranscript } from '@/lib/elevenlabs/audio';
+import { logger } from '@/lib/logging/logger';
 import { createBookingBridgeService } from '@/server/ai/booking-bridge';
 import { createUsageLimitsService, type UsageLimitsService } from '@/server/usage/limits';
 import {
@@ -35,6 +36,9 @@ export type ProcessWhatsAppVoiceJobsResult = {
   retriedJobs: number;
   deadLetterJobs: number;
 };
+
+/** `interrupted`: left as it is. The queue takes it back when the lock expires. */
+type VoiceJobOutcome = 'completed' | 'retry' | 'dead_letter' | 'interrupted';
 
 export class WhatsAppVoicePipelineWorker {
   constructor(
@@ -73,7 +77,7 @@ export class WhatsAppVoicePipelineWorker {
     };
 
     for (const job of jobs) {
-      const jobResult = await this.processJob(job, input.now ?? new Date());
+      const jobResult = await this.processSafely(job, input.now ?? new Date());
 
       result.completedJobs += jobResult === 'completed' ? 1 : 0;
       result.retriedJobs += jobResult === 'retry' ? 1 : 0;
@@ -83,10 +87,25 @@ export class WhatsAppVoicePipelineWorker {
     return result;
   }
 
-  private async processJob(
-    job: ClaimedWhatsAppVoiceJob,
-    now: Date,
-  ): Promise<'completed' | 'retry' | 'dead_letter'> {
+  /** One job that cannot be saved must not stop the others. Its lock expires and it comes back. */
+  private async processSafely(job: ClaimedWhatsAppVoiceJob, now: Date): Promise<VoiceJobOutcome> {
+    try {
+      return await this.processJob(job, now);
+    } catch (error) {
+      logger.error({ err: error, jobId: job.id }, 'WhatsApp voice job could not be saved');
+
+      return 'interrupted';
+    }
+  }
+
+  private async processJob(job: ClaimedWhatsAppVoiceJob, now: Date): Promise<VoiceJobOutcome> {
+    if (job.attemptCount > job.maxAttempts) {
+      return this.giveUp(job, {
+        code: 'internal',
+        message: 'The worker stopped at every attempt',
+      });
+    }
+
     let voiceEventId: string | null = null;
 
     try {
@@ -210,13 +229,30 @@ export class WhatsAppVoicePipelineWorker {
         return 'retry';
       }
 
-      await this.repository.markJobDeadLetter({
-        jobId: job.id,
-        error: normalizedError,
-      });
-
-      return 'dead_letter';
+      return this.giveUp(job, normalizedError);
     }
+  }
+
+  /**
+   * A voice note that we cannot read is still a customer waiting for an answer:
+   * a person gets it, and only then the job is closed.
+   */
+  private async giveUp(
+    job: ClaimedWhatsAppVoiceJob,
+    error: { code: string; message: string },
+  ): Promise<VoiceJobOutcome> {
+    const context = await this.repository.getVoiceReplyContext({
+      tenantId: job.tenantId,
+      messageId: job.messageId,
+    });
+
+    if (context) {
+      await this.handleAutoReply({ ...context, transcriptLanguageProbability: 0 });
+    }
+
+    await this.repository.markJobDeadLetter({ jobId: job.id, error });
+
+    return 'dead_letter';
   }
 
   private async handleAutoReplyFromJob(job: ClaimedWhatsAppVoiceJob): Promise<void> {

@@ -156,23 +156,16 @@ export class WhatsAppTemplateMessageService {
       },
     });
 
-    if (!outbound.created || !outbound.messageId) {
-      return {
-        queued: false,
-        skippedReason: 'duplicate_outbound',
-        outboundMessageId: null,
-        outboxJobId: null,
-        templateName: approvedTemplate.name,
-        languageCode: approvedTemplate.languageCode,
-      };
+    if (outbound.created) {
+      await this.repository.incrementUsage({
+        tenantId: input.tenantId,
+        metricMonth: toMetricMonth(createdAt),
+        messagesDelta: 1,
+      });
     }
 
-    await this.repository.incrementUsage({
-      tenantId: input.tenantId,
-      metricMonth: toMetricMonth(createdAt),
-      messagesDelta: 1,
-    });
-
+    // Also when the message was already there: an earlier attempt may have
+    // stopped before this line, and one message never gets two jobs.
     const outbox = await this.repository.enqueueOutboundMessage({
       tenantId: input.tenantId,
       messageId: outbound.messageId,
