@@ -211,7 +211,8 @@ export class GdprExportService {
       ipAddress: input.actor?.ipAddress ?? null,
       userAgent: input.actor?.userAgent ?? null,
       metadata: {
-        customerPhone,
+        // The log outlives the customer's data: it must not keep the number.
+        customerMasked: maskCustomerPhone(customerPhone),
         totalRows,
         conversations: conversations.length,
         messages: messages.length,
@@ -345,6 +346,11 @@ export function normalizeCustomerPhone(value: string): string {
   }
 
   return normalized;
+}
+
+/** Enough to answer "was I in there?", without keeping the number. */
+export function maskCustomerPhone(customerPhone: string): string {
+  return `***${customerPhone.slice(-4)}`;
 }
 
 function assertGdprAdmin(

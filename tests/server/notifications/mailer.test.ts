@@ -213,8 +213,9 @@ describe('NoopEmailSender', () => {
       delivered: false,
       recipientMasked: 'm***@studio.it',
       subject: 'Escalation richiesta',
-      textPreview: 'A customer asked for a person.',
     });
+    // An email about a customer says who they are and what they wrote.
+    expect(JSON.stringify(entry.obj)).not.toContain('asked for a person');
   });
 
   it('still checks the message', async () => {

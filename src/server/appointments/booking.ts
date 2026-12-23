@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { AppError } from '@/lib/errors/app-error';
 import { DEFAULT_TIMEZONE } from '@/lib/i18n/language';
+import { toWhatsAppNumber } from '@/lib/phone';
 import { createSupabaseAdminClient } from '@/lib/supabase/admin';
 import {
   GoogleCalendarProvider,
@@ -419,9 +420,11 @@ export class AppointmentBookingService {
       conversationId: input.conversationId ?? null,
       serviceId: input.serviceId,
       serviceName: context.service.name,
-      customerIdentifier: requiredTrimmed(input.customerIdentifier, 'customerIdentifier'),
+      customerIdentifier: toWhatsAppNumber(
+        requiredTrimmed(input.customerIdentifier, 'customerIdentifier'),
+      ),
       customerName: requiredTrimmed(input.customerName, 'customerName'),
-      customerPhone: input.customerPhone?.trim() || null,
+      customerPhone: toWhatsAppNumber(input.customerPhone ?? '') || null,
       scheduledAt,
       durationMinutes,
       notes: input.notes?.trim() || null,

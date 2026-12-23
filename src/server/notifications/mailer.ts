@@ -61,7 +61,6 @@ export interface EmailSenderConfig {
 }
 
 const NOOP_LOG_MESSAGE = 'Email not sent: RESEND_API_KEY is not set';
-const NOOP_TEXT_PREVIEW_CHARS = 500;
 
 function parseMessage(message: EmailMessage): EmailMessage {
   const parsed = emailMessageSchema.safeParse(message);
@@ -169,7 +168,6 @@ export class NoopEmailSender implements EmailSender {
         delivered: false,
         recipientMasked: maskRecipient(parsed.to),
         subject: parsed.subject,
-        textPreview: parsed.text.slice(0, NOOP_TEXT_PREVIEW_CHARS),
       },
       NOOP_LOG_MESSAGE,
     );

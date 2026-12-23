@@ -99,7 +99,7 @@ describe('GdprExportService: exportCustomerData', () => {
         action: 'gdpr.customer.export.requested',
         resourceType: 'customer',
         metadata: expect.objectContaining({
-          customerPhone: '393331112233',
+          customerMasked: '***2233',
           totalRows: 4,
         }),
       }),

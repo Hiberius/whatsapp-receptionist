@@ -18,6 +18,7 @@ import { inBatches, readAll } from '@/lib/supabase/read-all';
 import {
   type AuditLogInput,
   type GdprActor,
+  maskCustomerPhone,
   normalizeCustomerPhone,
 } from '@/server/gdpr/data-export';
 import { createTenantMediaStorage, type MediaEraser } from '@/server/storage/media-storage';
@@ -262,8 +263,7 @@ export class GdprDeleteService {
       ipAddress: input.actor?.ipAddress ?? null,
       userAgent: input.actor?.userAgent ?? null,
       metadata: {
-        // Enough to answer "was I deleted?", without keeping the number.
-        customerMasked: `***${customerPhone.slice(-4)}`,
+        customerMasked: maskCustomerPhone(customerPhone),
         recordings: voiceMessages.length,
         deleted,
         breakdown,
@@ -459,81 +459,28 @@ export class SupabaseGdprDeleteRepository implements GdprDeleteRepository {
     tenantId: string;
     customerPhone: string;
   }): Promise<CustomerDeletionResult['breakdown']> {
-    const breakdown: CustomerDeletionResult['breakdown'] = {
-      conversations: 0,
-      messages: 0,
-      appointments: 0,
-      optOuts: 0,
+    // One transaction in the database, so an error never leaves half a customer.
+    const { data, error } = await this.supabase
+      .rpc('erase_customer', { p_tenant_id: input.tenantId, p_customer: input.customerPhone })
+      .single();
+
+    if (error) {
+      throw toRepositoryError('Failed to erase customer data', error);
+    }
+
+    const erased = data as {
+      conversations: number;
+      messages: number;
+      appointments: number;
+      opt_outs: number;
     };
 
-    const conversations = await this.supabase
-      .from('conversations')
-      .select('id')
-      .eq('tenant_id', input.tenantId)
-      .eq('customer_identifier', input.customerPhone);
-
-    if (conversations.error) {
-      throw toRepositoryError('Failed to read conversations for delete', conversations.error);
-    }
-
-    const conversationIds = ((conversations.data ?? []) as Array<{ id: string }>).map(
-      (row) => row.id,
-    );
-
-    if (conversationIds.length > 0) {
-      const messagesDelete = await this.supabase
-        .from('messages')
-        .delete({ count: 'exact' })
-        .eq('tenant_id', input.tenantId)
-        .in('conversation_id', conversationIds);
-
-      if (messagesDelete.error) {
-        throw toRepositoryError('Failed to delete customer messages', messagesDelete.error);
-      }
-
-      breakdown.messages = messagesDelete.count ?? 0;
-
-      const conversationsDelete = await this.supabase
-        .from('conversations')
-        .delete({ count: 'exact' })
-        .eq('tenant_id', input.tenantId)
-        .in('id', conversationIds);
-
-      if (conversationsDelete.error) {
-        throw toRepositoryError(
-          'Failed to delete customer conversations',
-          conversationsDelete.error,
-        );
-      }
-
-      breakdown.conversations = conversationsDelete.count ?? conversationIds.length;
-    }
-
-    const appointmentsDelete = await this.supabase
-      .from('appointments')
-      .delete({ count: 'exact' })
-      .eq('tenant_id', input.tenantId)
-      .or(`customer_identifier.eq.${input.customerPhone},customer_phone.eq.${input.customerPhone}`);
-
-    if (appointmentsDelete.error) {
-      throw toRepositoryError('Failed to delete customer appointments', appointmentsDelete.error);
-    }
-
-    breakdown.appointments = appointmentsDelete.count ?? 0;
-
-    const optOutsDelete = await this.supabase
-      .from('opt_outs')
-      .delete({ count: 'exact' })
-      .eq('tenant_id', input.tenantId)
-      .eq('customer_identifier', input.customerPhone);
-
-    if (optOutsDelete.error) {
-      throw toRepositoryError('Failed to delete customer opt-outs', optOutsDelete.error);
-    }
-
-    breakdown.optOuts = optOutsDelete.count ?? 0;
-
-    return breakdown;
+    return {
+      conversations: erased.conversations,
+      messages: erased.messages,
+      appointments: erased.appointments,
+      optOuts: erased.opt_outs,
+    };
   }
 
   async recordAuditLog(input: AuditLogInput): Promise<void> {
