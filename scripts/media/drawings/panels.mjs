@@ -164,7 +164,7 @@ function voice() {
       'A voice note of fourteen seconds becomes text: hi, can I move my appointment to Thursday?',
     background: COLOR.plum,
     css: `@keyframes bar{0%,100%{transform:scaleY(1)}50%{transform:scaleY(.45)}}.bar{animation:bar 1.4s ease-in-out infinite;transform-box:fill-box;transform-origin:50% 50%}
-${rows.map((_, index) => arrives(`row${index}`, { at: 0.8 + index * 0.9, length: 9, from: 'translateX(28px)' })).join('\n')}`,
+${[1, 2].map((row) => arrives(`row${row}`, { at: row * 0.9, length: 9, from: 'translateX(28px)' })).join('\n')}`,
     body: `${written}
 <path fill="${COLOR.cream}" d="M${left + 40} 62H1168a40 40 0 0 1 40 40V218a40 40 0 0 1-40 40H1164V300L1112 258H${left + 40}a40 40 0 0 1-40-40V102a40 40 0 0 1 40-40z"/>
 <circle cx="${left + 70}" cy="160" r="38" fill="${COLOR.ink}"/><path fill="${COLOR.cream}" d="M${left + 59} 141v38l31-19z"/>
@@ -180,8 +180,16 @@ function shops() {
     const top = 112;
     return `<g><rect x="${x}" y="${top}" width="${width}" height="300" fill="${wall}"/><rect class="light${at}" x="${x + 18}" y="${top + 98}" width="86" height="92" rx="5" fill="${COLOR.apricot}"/>${bell({ x: x + 61, y: top + 190, size: 58, fill: COLOR.ink })}<rect x="${x + 118}" y="${top + 98}" width="44" height="160" rx="4" fill="${COLOR.ink}"/><rect x="${x - 6}" y="${top - 38}" width="${width + 12}" height="40" rx="5" fill="${COLOR.ink}"/>${text(name, { x: x + width / 2, y: top - 10, size: 24, font: 'heading', fill: COLOR.cream, anchor: 'middle' })}${awning({ x, y: top, width, height: 28, stripes: 6, colors })}</g>`;
   };
-  const light = (index) =>
-    `@keyframes light${index}{0%,${index * 25 + 4}%,${index * 25 + 34}%,100%{fill:#4b3a40}${index * 25 + 8}%,${index * 25 + 30}%{fill:${COLOR.apricot}}}.light${index}{animation:light${index} 8s infinite}`;
+  /** One window at a time, and always one. */
+  const light = (index) => {
+    const steps = [0, 1, 2, 3].map((third) => {
+      const color = third % 3 === index ? COLOR.apricot : '#4b3a40';
+      const from = Math.min(100, third * 33.3 + 3);
+      const until = Math.min(100, third * 33.3 + 33.3);
+      return `${third === 3 ? 100 : from}%,${until}%{fill:${color}}`;
+    });
+    return `@keyframes light${index}{0%{fill:${index === 0 ? COLOR.apricot : '#4b3a40'}}${steps.join('')}}.light${index}{animation:light${index} 9s infinite}`;
+  };
 
   return panel({
     label:

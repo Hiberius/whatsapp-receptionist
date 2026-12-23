@@ -98,7 +98,10 @@ ${awning({ x: 14, y: top + 46, width: width - 28, height: 34, stripes: 10, color
 /** The town behind, with a few people still up. */
 function town({ width, ground, houses }) {
   const roofs = houses
-    .map(([x, houseWidth, height]) => `M${x} ${ground}v${-height}h${houseWidth}v${height}z`)
+    .map(
+      ([x, houseWidth, height]) =>
+        `M${x} ${ground + 4}v${-height - 4}h${houseWidth}v${height + 4}z`,
+    )
     .join('');
   const lights = houses
     .filter(([, , height], index) => index % 2 === 0 && height > 40)

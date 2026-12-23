@@ -17,10 +17,14 @@ export const COLOR = {
 
 const EASE_OUT = 'cubic-bezier(.23,1,.32,1)';
 
+/** The same drawing without its animations. */
+export const still = (drawing) =>
+  drawing.replace('</style>', '*{animation:none!important}</style>');
+
 export function svg({ width, height, label, defs = '', css = '', body }) {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-label="${label}">
 <title>${label}</title>
-<style>${css}@media (prefers-reduced-motion:reduce){*{animation:none!important}}</style>
+<style>${css}</style>
 <defs>${defs}</defs>
 ${body}
 </svg>

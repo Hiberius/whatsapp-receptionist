@@ -4,6 +4,14 @@ All notable changes to **WhatsApp Receptionist** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- An illustrated README, with a cover that moves, a panel for each section, and what the project is made of.
+- `npm run draw`: draws those pictures. Each one has a twin that stands still, for people who asked for less motion.
+- A [page about the project](https://hiberius.github.io/whatsapp-receptionist/).
+
 ## [0.3.0] · Upgraded with Claude Opus 5.6 · 2026-12-23
 
 We went through the whole code with Claude Opus 5.6, ran the app against a real database instead of fakes, and fixed what did not work. The product is now in English, made by [Generation L](https://generationl.agency/?utm_source=github&utm_campaign=whatsapp-receptionist), and called what the repository is called: WhatsApp Receptionist. The Ambrogio name is gone.

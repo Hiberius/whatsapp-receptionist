@@ -1,5 +1,7 @@
 <p align="center">
 <picture>
+  <source media="(prefers-reduced-motion: reduce) and (max-width: 600px)" srcset="docs/media/still/cover-tall.svg">
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/still/cover.svg">
   <source media="(max-width: 600px)" srcset="docs/media/cover-tall.svg">
   <img src="docs/media/cover.svg" width="100%" alt="WhatsApp Receptionist, by Generation L. You close at six. It does not. Outside a closed dental practice, a customer asks to come in on Saturday: the bell on the counter rings, the assistant offers three times and books the first.">
 </picture>
@@ -24,18 +26,18 @@
 </p>
 
 <p align="center">
-  <a href="#what-it-is-made-of"><img alt="TypeScript 5.9, strict" src="https://img.shields.io/badge/TypeScript-5.9_strict-3178c6?style=flat-square&logo=typescript&logoColor=white"></a>
-  <a href="#what-it-is-made-of"><img alt="Next.js 15" src="https://img.shields.io/badge/Next.js-15-000000?style=flat-square&logo=nextdotjs&logoColor=white"></a>
-  <a href="#what-it-is-made-of"><img alt="React 19" src="https://img.shields.io/badge/React-19-087ea4?style=flat-square&logo=react&logoColor=white"></a>
-  <a href="#what-it-is-made-of"><img alt="Node.js 22" src="https://img.shields.io/badge/Node.js-22-3c873a?style=flat-square&logo=nodedotjs&logoColor=white"></a>
-  <a href="#what-it-is-made-of"><img alt="PostgreSQL on Supabase" src="https://img.shields.io/badge/PostgreSQL-on_Supabase-336791?style=flat-square&logo=postgresql&logoColor=white"></a>
-  <a href="#what-it-is-made-of"><img alt="Claude Opus 5.6 and Haiku 5.5" src="https://img.shields.io/badge/Claude-Opus_5.6_%2B_Haiku_5.5-d97757?style=flat-square&logo=claude&logoColor=white"></a>
-  <a href="#what-it-is-made-of"><img alt="WhatsApp Business API" src="https://img.shields.io/badge/WhatsApp-Business_API-128c4b?style=flat-square&logo=whatsapp&logoColor=white"></a>
-  <a href="#what-it-is-made-of"><img alt="Google Calendar" src="https://img.shields.io/badge/Google_Calendar-sync-3367d6?style=flat-square&logo=googlecalendar&logoColor=white"></a>
-  <a href="#what-it-is-made-of"><img alt="ElevenLabs voice notes" src="https://img.shields.io/badge/ElevenLabs-voice_notes-1d1a1e?style=flat-square&logo=elevenlabs&logoColor=white"></a>
-  <a href="#what-it-is-made-of"><img alt="Stripe" src="https://img.shields.io/badge/Stripe-plans-635bff?style=flat-square&logo=stripe&logoColor=white"></a>
-  <a href="#what-it-is-made-of"><img alt="Docker" src="https://img.shields.io/badge/Docker-ready-1d63ed?style=flat-square&logo=docker&logoColor=white"></a>
-  <a href="#what-it-is-made-of"><img alt="Vercel" src="https://img.shields.io/badge/Vercel-ready-000000?style=flat-square&logo=vercel&logoColor=white"></a>
+  <a href="#what-it-is-made-of"><img alt="TypeScript 5.9, strict" src="https://img.shields.io/badge/TypeScript-5.9_strict-3178c6?style=flat-square&labelColor=1d1a1e&logo=typescript&logoColor=white"></a>
+  <a href="#what-it-is-made-of"><img alt="Next.js 15" src="https://img.shields.io/badge/Next.js-15-4a4a4a?style=flat-square&labelColor=1d1a1e&logo=nextdotjs&logoColor=white"></a>
+  <a href="#what-it-is-made-of"><img alt="React 19" src="https://img.shields.io/badge/React-19-087ea4?style=flat-square&labelColor=1d1a1e&logo=react&logoColor=white"></a>
+  <a href="#what-it-is-made-of"><img alt="Node.js 22" src="https://img.shields.io/badge/Node.js-22-3c873a?style=flat-square&labelColor=1d1a1e&logo=nodedotjs&logoColor=white"></a>
+  <a href="#what-it-is-made-of"><img alt="PostgreSQL on Supabase" src="https://img.shields.io/badge/PostgreSQL-on_Supabase-336791?style=flat-square&labelColor=1d1a1e&logo=postgresql&logoColor=white"></a>
+  <a href="#what-it-is-made-of"><img alt="Claude Opus 5.6 and Haiku 5.5" src="https://img.shields.io/badge/Claude-Opus_5.6_%2B_Haiku_5.5-d97757?style=flat-square&labelColor=1d1a1e&logo=claude&logoColor=white"></a>
+  <a href="#what-it-is-made-of"><img alt="WhatsApp Business API" src="https://img.shields.io/badge/WhatsApp-Business_API-128c4b?style=flat-square&labelColor=1d1a1e&logo=whatsapp&logoColor=white"></a>
+  <a href="#what-it-is-made-of"><img alt="Google Calendar" src="https://img.shields.io/badge/Google_Calendar-sync-3367d6?style=flat-square&labelColor=1d1a1e&logo=googlecalendar&logoColor=white"></a>
+  <a href="#what-it-is-made-of"><img alt="ElevenLabs voice notes" src="https://img.shields.io/badge/ElevenLabs-voice_notes-6b1c45?style=flat-square&labelColor=1d1a1e&logo=elevenlabs&logoColor=white"></a>
+  <a href="#what-it-is-made-of"><img alt="Stripe" src="https://img.shields.io/badge/Stripe-plans-635bff?style=flat-square&labelColor=1d1a1e&logo=stripe&logoColor=white"></a>
+  <a href="#what-it-is-made-of"><img alt="Docker" src="https://img.shields.io/badge/Docker-ready-1d63ed?style=flat-square&labelColor=1d1a1e&logo=docker&logoColor=white"></a>
+  <a href="#what-it-is-made-of"><img alt="Vercel" src="https://img.shields.io/badge/Vercel-ready-4a4a4a?style=flat-square&labelColor=1d1a1e&logo=vercel&logoColor=white"></a>
 </p>
 
 <p align="center">
@@ -69,7 +71,7 @@ You run it on your own server, with your own data, under the MIT license.
 
 ### Books appointments in the chat
 
-<img src="docs/media/panel-booking.svg" width="100%" alt="A customer asks: Saturday morning? The free place on Saturday in the calendar becomes the appointment of Sofia, at ten.">
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/media/still/panel-booking.svg"><img src="docs/media/panel-booking.svg" width="100%" alt="A customer asks: Saturday morning? The free place on Saturday in the calendar becomes the appointment of Sofia, at ten."></picture>
 
 Customers write the way they always do: "Saturday morning?", "next week after 5pm", "venerdì pomeriggio". The app reads the date, checks your opening hours, the length of the service and what is already taken, Google Calendar included, and offers up to three times. They move or cancel in the same chat.
 
@@ -77,7 +79,7 @@ A language model never decides whether 3 pm is free. That part is code, and the 
 
 ### Calls a person when one is needed
 
-<img src="docs/media/panel-handoff.svg" width="100%" alt="A customer writes: my tooth is bleeding! The bell rings, and Maya from the practice answers: come straight in, I will see you now.">
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/media/still/panel-handoff.svg"><img src="docs/media/panel-handoff.svg" width="100%" alt="A customer writes: my tooth is bleeding! The bell rings, and Maya from the practice answers: come straight in, I will see you now."></picture>
 
 An emergency, a legal threat, a customer who asks for someone: the conversation goes to the top of your screen, your team gets an email if you have connected an email service, and the customer hears that somebody is coming. From then on the assistant is silent in that chat until you hand it back.
 
@@ -92,7 +94,7 @@ A list of warning signs is checked before any AI reads the message, and the mode
 
 ### Knows your prices and your house rules
 
-<img src="docs/media/panel-prices.svg" width="100%" alt="A customer asks: how much is whitening? Three price tags: whitening 290 dollars, a filling 180 dollars, an aligner consultation free.">
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/media/still/panel-prices.svg"><img src="docs/media/panel-prices.svg" width="100%" alt="A customer asks: how much is whitening? Three price tags: whitening 290 dollars, a filling 180 dollars, an aligner consultation free."></picture>
 
 Prices, services and opening hours come from your settings. For everything else, from parking to aftercare, you write notes in plain words and the assistant answers from those.
 
@@ -105,19 +107,19 @@ Prices, services and opening hours come from your settings. For everything else,
 
 ### Listens to voice notes, sends reminders, stops when asked
 
-<img src="docs/media/panel-voice.svg" width="100%" alt="A voice note of fourteen seconds becomes text: hi, can I move my appointment to Thursday?">
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/media/still/panel-voice.svg"><img src="docs/media/panel-voice.svg" width="100%" alt="A voice note of fourteen seconds becomes text: hi, can I move my appointment to Thursday?"></picture>
 
 With an ElevenLabs key, voice notes are transcribed and answered in writing. Once Meta has approved your templates, reminders leave 24 hours and one hour before the appointment. A customer who writes STOP gets no more messages.
 
 ### Works for one business or for all your clients
 
-<img src="docs/media/panel-shops.svg" width="100%" alt="A customer asks: is this the barber? Three shops in a row, a dentist, a barber and a garage, each with its own bell.">
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/media/still/panel-shops.svg"><img src="docs/media/panel-shops.svg" width="100%" alt="A customer asks: is this the barber? Three shops in a row, a dentist, a barber and a garage, each with its own bell."></picture>
 
 One installation can host many businesses. Each has its own number, settings, notes and conversations, kept apart from the others. If you want to sell it as a service, monthly plans with Stripe are already in.
 
 ## One page tells you who is waiting
 
-<img src="docs/media/panel-today.svg" width="100%" alt="You ask: who needs me? Marcus is at the top of the list because he needs a person. Sofia is booked, and the assistant is replying to Leo.">
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/media/still/panel-today.svg"><img src="docs/media/panel-today.svg" width="100%" alt="You ask: who needs me? Marcus is at the top of the list because he needs a person. Sofia is booked, and the assistant is replying to Leo."></picture>
 
 The first screen of the app is the people who need you, with what they wrote and since when. Under them, the appointments of the day.
 
@@ -140,7 +142,7 @@ On a phone it is the same app, because that is where you will be when Marcus wri
 
 ## Upgraded with Claude Opus 5.6
 
-<img src="docs/media/panel-opus.svg" width="100%" alt="Upgraded with Claude Opus 5.6: the whole code, read again line by line.">
+<picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/media/still/panel-opus.svg"><img src="docs/media/panel-opus.svg" width="100%" alt="Upgraded with Claude Opus 5.6: the whole code, read again line by line."></picture>
 
 For version 0.3 we went through the whole code with Claude Opus 5.6, ran the app against a real database and fixed what did not work. The same model now writes the replies, with Haiku 5.5 sorting the messages before it.
 
@@ -184,6 +186,8 @@ When you want it on a real number, [Going live](docs/DEPLOYMENT.md) covers Supab
 
 <p>
 <picture>
+  <source media="(prefers-reduced-motion: reduce) and (max-width: 600px)" srcset="docs/media/still/flow-tall.svg">
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/still/flow.svg">
   <source media="(max-width: 600px)" srcset="docs/media/flow-tall.svg">
   <img src="docs/media/flow.svg" width="100%" alt="A WhatsApp message meets the fixed rules first: an emergency goes straight to a person. Then Claude Haiku 5.5 works out what the customer wants. For an appointment, booking code finds the real free times. For a question, Claude Opus 5.6 answers from your settings and notes. If they ask for a person, a person is called.">
 </picture>
@@ -312,4 +316,4 @@ If this is useful to you, a star helps other people find it.
 
 ## License
 
-[MIT](LICENSE). Made by [Generation L](https://generationl.agency/?utm_source=github&utm_campaign=whatsapp-receptionist). Not affiliated with WhatsApp, Meta or Anthropic.
+[MIT](LICENSE). There is also a [page about the project](https://hiberius.github.io/whatsapp-receptionist/). Made by [Generation L](https://generationl.agency/?utm_source=github&utm_campaign=whatsapp-receptionist). Not affiliated with WhatsApp, Meta or Anthropic.
