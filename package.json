@@ -60,7 +60,8 @@
     "prepare": "husky",
     "jobs": "node --env-file=.env.local scripts/scheduler.mjs",
     "demo": "node --env-file=.env.local scripts/demo/run.mjs",
-    "media": "node --env-file=.env.local scripts/media/capture.mjs"
+    "media": "node --env-file=.env.local scripts/media/capture.mjs",
+    "draw": "node scripts/media/draw.mjs"
   },
   "lint-staged": {
     "*.{ts,tsx,js,jsx}": [

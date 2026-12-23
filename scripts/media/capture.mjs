@@ -6,7 +6,7 @@
  *   npm run dev      in one terminal
  *   npm run demo     in another, to put something in it
  *   npm run media    right after
- *   npm run media -- booking card    only some: screenshots, booking, handoff, card, hire
+ *   npm run media -- booking    only some: screenshots, booking, handoff
  *
  * It ends by answering a demo customer, so run `npm run demo` again before a new round.
  */
@@ -17,7 +17,7 @@ import { createClient } from '@supabase/supabase-js';
 import sharp from 'sharp';
 
 import { createSignInLink } from '../demo/business.mjs';
-import { buildScene, CARD_CSS, goTo, HIRE_CSS, STAGE, STAGE_CSS } from './scenes.mjs';
+import { buildScene, goTo, STAGE, STAGE_CSS } from './scenes.mjs';
 
 const OUTPUT = 'docs/media';
 const DESKTOP = { width: 1280, height: 800 };
@@ -28,8 +28,6 @@ const PHONE = { width: 390, height: 844 };
 const FRAME_MS = 1000 / 30;
 /** The pages are flat color and small text, which lossy compression ruins first. */
 const LOSSLESS = { lossless: true, effort: 4 };
-const GENERATION_L =
-  '<svg viewBox="11 5 44 53" aria-hidden="true"><path fill="currentColor" d="M17 8h11a3 3 0 0 1 3 3v31h18a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H17a3 3 0 0 1-3-3V11a3 3 0 0 1 3-3z"/></svg>';
 const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? 'http://localhost:3000';
 
 /** Pictures are written while the next ones are taken. */
@@ -216,63 +214,6 @@ async function animate(browser, name, { length, stillAt, ...scene }) {
   );
 }
 
-async function drawShareCard(browser, { thread }) {
-  const page = await openStage(browser, {
-    viewport: { width: 1280, height: 640 },
-    scale: 1,
-    css: CARD_CSS,
-  });
-  const mark = await page
-    .locator('.wordmark svg')
-    .first()
-    .evaluate((svg) => svg.outerHTML);
-  await page.evaluate(
-    ({ thread, mark, logo }) => {
-      const source = document.createElement('ol');
-      source.innerHTML = thread;
-      const messages = [...source.querySelectorAll('.message')];
-      const request = messages.at(-4);
-      const booking = messages.at(-1);
-      document.body.innerHTML = `
-        <div class="share">
-          <div>
-            <div class="name">${mark}<span>WhatsApp Receptionist</span></div>
-            <h1>It is 9 pm<br />and someone<br />wants to book.</h1>
-            <p>Open source. Runs on Claude Opus 5.6.<br />${logo}Made by Generation L.</p>
-          </div>
-          <ol class="chat">${request.outerHTML}${booking.outerHTML}</ol>
-        </div>`;
-    },
-    { thread, mark, logo: GENERATION_L },
-  );
-  await wait(200);
-  await page.screenshot({ path: `${OUTPUT}/social-preview.png` });
-  await page.setViewportSize({ width: 1200, height: 630 });
-  await page.screenshot({ path: 'src/app/opengraph-image.png' });
-}
-
-/** The way to us, in the README. The whole picture is a link, so the button only has to look like one. */
-async function drawInvitation(browser) {
-  const page = await openStage(browser, {
-    viewport: { width: 1280, height: 400 },
-    scale: 2,
-    css: HIRE_CSS,
-  });
-  await page.evaluate((logo) => {
-    document.body.innerHTML = `
-      <div class="hire">
-        <h2>You do not have to<br />install it yourself.</h2>
-        <div>
-          <p>We set it up on your number, connect it to the tools you use, or build you something new.</p>
-          <span class="button">Get a proposal</span>
-        </div>
-        <footer>${logo}<strong>Generation L</strong><span>christian@generationl.agency</span></footer>
-      </div>`;
-  }, GENERATION_L);
-  await wait(200);
-  await save(page, 'work-with-us');
-}
-
 const parts = process.argv.slice(2);
 const wants = (part) => parts.length === 0 || parts.includes(part);
 
@@ -293,15 +234,13 @@ try {
   await page.goto(await createSignInLink(supabase, appUrl), { waitUntil: 'networkidle' });
 
   if (wants('screenshots')) await takeScreenshots(page);
-  const booking = wants('booking') || wants('card') ? await readBooking(page) : null;
+  const booking = wants('booking') ? await readBooking(page) : null;
   const handoff = wants('handoff') ? await readHandoff(page) : null;
 
   if (wants('booking')) await animate(browser, 'booking', booking);
   if (wants('handoff')) await animate(browser, 'handoff', handoff);
-  if (wants('card')) await drawShareCard(browser, booking);
-  if (wants('hire')) await drawInvitation(browser);
   await Promise.all(writing);
-  console.log(`Done: ${OUTPUT} and src/app/opengraph-image.png`);
+  console.log(`Done: ${OUTPUT}`);
 } finally {
   await browser.close();
 }

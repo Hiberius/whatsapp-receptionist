@@ -1,0 +1,390 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>WhatsApp Receptionist: the open-source AI receptionist for WhatsApp</title>
+    <meta
+      name="description"
+      content="An open-source AI receptionist for WhatsApp. It answers customers, books appointments, reads voice notes and calls you when a person is needed. Free, MIT, by Generation L."
+    />
+    <link rel="canonical" href="https://hiberius.github.io/whatsapp-receptionist/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="The open-source AI receptionist for WhatsApp" />
+    <meta property="og:description" content="You close at six. It does not." />
+    <meta property="og:url" content="https://hiberius.github.io/whatsapp-receptionist/" />
+    <meta
+      property="og:image"
+      content="https://hiberius.github.io/whatsapp-receptionist/media/social-preview.png"
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#1d1a1e" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath fill='%231d1a1e' d='M12 6h40a8 8 0 0 1 8 8v30a8 8 0 0 1-8 8H30L16 62V52h-4a8 8 0 0 1-8-8V14a8 8 0 0 1 8-8z'/%3E%3Cpath fill='%23fbeeda' d='M17 36a15 15 0 0 1 30 0zM14 39h36v4H14z'/%3E%3Cpath fill='%23d12d6c' d='M27 13h10v4h-3v4h-4v-4h-3z'/%3E%3C/svg%3E"
+    />
+    <link
+      rel="preload"
+      href="media/fonts/funnel-display.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "WhatsApp Receptionist",
+        "description": "An open-source AI receptionist for WhatsApp that answers customers, books appointments and calls a person when one is needed.",
+        "applicationCategory": "BusinessApplication",
+        "operatingSystem": "Node.js 22, Docker",
+        "softwareVersion": "0.3.0",
+        "license": "https://github.com/Hiberius/whatsapp-receptionist/blob/main/LICENSE",
+        "url": "https://hiberius.github.io/whatsapp-receptionist/",
+        "image": "https://hiberius.github.io/whatsapp-receptionist/media/social-preview.png",
+        "sameAs": "https://github.com/Hiberius/whatsapp-receptionist",
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+        "author": {
+          "@type": "Organization",
+          "name": "Generation L",
+          "url": "https://generationl.agency"
+        }
+      }
+    </script>
+    <style>
+      @font-face {
+        font-family: 'Funnel Display';
+        src: url('media/fonts/funnel-display.woff2') format('woff2');
+        font-weight: 300 800;
+        font-display: swap;
+      }
+      @font-face {
+        font-family: 'Funnel Sans';
+        src: url('media/fonts/funnel-sans.woff2') format('woff2');
+        font-weight: 300 800;
+        font-display: swap;
+      }
+      :root {
+        --ink: #1d1a1e;
+        --soft: #4c444c;
+        --paper: #f6f4f1;
+        --cream: #fbeeda;
+        --berry: #d12d6c;
+        --berry-dark: #b01f57;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--paper);
+        color: var(--ink);
+        font:
+          500 1.125rem/1.6 'Funnel Sans',
+          system-ui,
+          sans-serif;
+      }
+      header,
+      main,
+      footer {
+        max-width: 1120px;
+        margin: 0 auto;
+        padding: 0 24px;
+      }
+      header {
+        padding-top: 24px;
+      }
+      img {
+        display: block;
+        width: 100%;
+        height: auto;
+      }
+      h1,
+      h2 {
+        margin: 0;
+        font-family: 'Funnel Display', 'Funnel Sans', system-ui, sans-serif;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        line-height: 1.08;
+        text-wrap: balance;
+      }
+      h1 {
+        font-size: clamp(2.25rem, 1.4rem + 3.6vw, 4rem);
+      }
+      h2 {
+        font-size: clamp(1.625rem, 1.3rem + 1.4vw, 2.375rem);
+      }
+      p {
+        max-width: 62ch;
+        margin: 0;
+        color: var(--soft);
+      }
+      a {
+        color: inherit;
+        text-underline-offset: 0.2em;
+      }
+      :focus-visible {
+        outline: 3px solid var(--berry);
+        outline-offset: 4px;
+        border-radius: 4px;
+      }
+      .opening {
+        display: grid;
+        grid-template-columns: 1.3fr 1fr;
+        gap: 24px 64px;
+        align-items: end;
+        padding: 56px 0 24px;
+      }
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px 24px;
+        align-items: center;
+        margin-top: 24px;
+      }
+      .button {
+        padding: 14px 24px;
+        border-radius: 10px;
+        background: var(--berry);
+        color: #fffdfb;
+        font-weight: 600;
+        text-decoration: none;
+      }
+      .button:hover {
+        background: var(--berry-dark);
+      }
+      section {
+        padding-top: 88px;
+      }
+      section > div {
+        display: grid;
+        grid-template-columns: 1fr 1.3fr;
+        gap: 16px 64px;
+        padding-top: 28px;
+      }
+      footer {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px 28px;
+        padding-top: 48px;
+        padding-bottom: 56px;
+        font-size: 1rem;
+      }
+      footer p {
+        flex: 1 1 100%;
+      }
+      @media (max-width: 760px) {
+        header,
+        main,
+        footer {
+          padding-inline: 16px;
+        }
+        header {
+          padding-top: 16px;
+        }
+        .opening,
+        section > div {
+          grid-template-columns: 1fr;
+        }
+        .opening {
+          padding-top: 36px;
+        }
+        section {
+          padding-top: 60px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <picture>
+        <source
+          media="(prefers-reduced-motion: reduce) and (max-width: 600px)"
+          srcset="media/still/cover-tall.svg"
+          width="720"
+          height="1200"
+        />
+        <source
+          media="(prefers-reduced-motion: reduce)"
+          srcset="media/still/cover.svg"
+          width="1280"
+          height="720"
+        />
+        <source
+          media="(max-width: 600px)"
+          srcset="media/cover-tall.svg"
+          width="720"
+          height="1200"
+        />
+        <img
+          src="media/cover.svg"
+          width="1280"
+          height="720"
+          fetchpriority="high"
+          alt="WhatsApp Receptionist, by Generation L. You close at six. It does not. Outside a closed dental practice, a customer asks to come in on Saturday and is booked for ten."
+        />
+      </picture>
+      <div class="opening">
+        <h1>The open-source AI receptionist for WhatsApp</h1>
+        <div>
+          <p>
+            It answers your customers, books their appointments and calls you when a person is
+            needed. You run it on your own server, and the code is free.
+          </p>
+          <div class="actions">
+            <a class="button" href="https://github.com/Hiberius/whatsapp-receptionist"
+              >Get the code</a
+            >
+            <a
+              href="https://generationl.agency/get-a-proposal?utm_source=github&amp;utm_campaign=whatsapp-receptionist"
+              >Have us set it up</a
+            >
+          </div>
+        </div>
+      </div>
+    </header>
+    <main>
+      <section>
+        <picture
+          ><source
+            media="(prefers-reduced-motion: reduce)"
+            srcset="media/still/panel-booking.svg" />
+          <img
+            src="media/panel-booking.svg"
+            width="1280"
+            height="360"
+            loading="lazy"
+            alt="A customer asks: Saturday morning? The free place in the calendar becomes the appointment of Sofia, at ten."
+        /></picture>
+        <div>
+          <h2>Books appointments in the chat</h2>
+          <p>
+            Customers write the way they always do. The app reads the date, checks your opening
+            hours and what is already taken, and offers up to three times. They move or cancel in
+            the same chat.
+          </p>
+        </div>
+      </section>
+      <section>
+        <picture
+          ><source
+            media="(prefers-reduced-motion: reduce)"
+            srcset="media/still/panel-handoff.svg" />
+          <img
+            src="media/panel-handoff.svg"
+            width="1280"
+            height="360"
+            loading="lazy"
+            alt="A customer writes: my tooth is bleeding! The bell rings, and Maya answers: come straight in, I will see you now."
+        /></picture>
+        <div>
+          <h2>Calls a person when one is needed</h2>
+          <p>
+            An emergency, a legal threat, somebody who asks for a human: the conversation goes to
+            the top of your screen, and the assistant is silent there until you hand it back.
+          </p>
+        </div>
+      </section>
+      <section>
+        <picture
+          ><source media="(prefers-reduced-motion: reduce)" srcset="media/still/panel-prices.svg" />
+          <img
+            src="media/panel-prices.svg"
+            width="1280"
+            height="360"
+            loading="lazy"
+            alt="A customer asks: how much is whitening? Price tags: whitening 290 dollars, a filling 180 dollars, a consultation free."
+        /></picture>
+        <div>
+          <h2>Knows your prices and your house rules</h2>
+          <p>
+            Prices and opening hours come from your settings. For the rest, from parking to
+            aftercare, you write notes in plain words.
+          </p>
+        </div>
+      </section>
+      <section>
+        <picture
+          ><source media="(prefers-reduced-motion: reduce)" srcset="media/still/panel-voice.svg" />
+          <img
+            src="media/panel-voice.svg"
+            width="1280"
+            height="360"
+            loading="lazy"
+            alt="A voice note of fourteen seconds becomes text: hi, can I move my appointment to Thursday?"
+        /></picture>
+        <div>
+          <h2>Listens to voice notes</h2>
+          <p>
+            With an ElevenLabs key they are transcribed and answered in writing, in English or
+            Italian.
+          </p>
+        </div>
+      </section>
+      <section>
+        <picture>
+          <source
+            media="(prefers-reduced-motion: reduce) and (max-width: 600px)"
+            srcset="media/still/flow-tall.svg"
+            width="640"
+            height="900"
+          />
+          <source
+            media="(prefers-reduced-motion: reduce)"
+            srcset="media/still/flow.svg"
+            width="1280"
+            height="540"
+          />
+          <source
+            media="(max-width: 600px)"
+            srcset="media/flow-tall.svg"
+            width="640"
+            height="900"
+          />
+          <img
+            src="media/flow.svg"
+            width="1280"
+            height="540"
+            loading="lazy"
+            alt="A message meets fixed rules first, and an emergency goes to a person. Then Haiku 5.5 sorts it: appointments go to booking code, questions to Opus 5.6."
+          />
+        </picture>
+        <div>
+          <h2>A model never decides if 3 pm is free</h2>
+          <p>
+            Fixed rules look for emergencies first. Code finds the free times. Claude Opus 5.6
+            answers the questions, from your settings and your notes.
+            <a href="ARCHITECTURE">How a message becomes a reply</a>.
+          </p>
+        </div>
+      </section>
+      <section>
+        <a
+          href="https://generationl.agency/get-a-proposal?utm_source=github&amp;utm_campaign=whatsapp-receptionist"
+          ><img
+            src="media/panel-hire.svg"
+            width="1280"
+            height="360"
+            loading="lazy"
+            alt="Want this on your number? We set it up, connect it to the tools you use, or build you something new. Get a proposal from Generation L: christian@generationl.agency"
+        /></a>
+      </section>
+    </main>
+    <footer>
+      <a href="https://github.com/Hiberius/whatsapp-receptionist">GitHub</a>
+      <a href="FAQ">Questions</a>
+      <a href="DEPLOYMENT">Going live</a>
+      <a href="PROJECT-STATUS">What works, and what does not yet</a>
+      <a href="mailto:christian@generationl.agency?subject=WhatsApp%20Receptionist"
+        >christian@generationl.agency</a
+      >
+      <p>
+        MIT license. Made by
+        <a
+          href="https://generationl.agency/?utm_source=github&amp;utm_campaign=whatsapp-receptionist"
+          >Generation L</a
+        >. Not affiliated with WhatsApp, Meta or Anthropic.
+      </p>
+    </footer>
+  </body>
+</html>
