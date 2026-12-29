@@ -1,16 +1,9 @@
-<p align="center">
-<picture>
-  <source media="(prefers-reduced-motion: reduce) and (max-width: 600px)" srcset="docs/media/still/cover-tall.svg">
-  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/still/cover.svg">
-  <source media="(max-width: 600px)" srcset="docs/media/cover-tall.svg">
-  <img src="docs/media/cover.svg" width="100%" alt="WhatsApp Receptionist, by Generation L. You close at six. It does not. Outside a closed dental practice, a customer asks to come in on Saturday: the bell on the counter rings, the assistant offers three times and books the first.">
-</picture>
-</p>
+<p><a href="#see-it-work"><picture><source media="(max-width: 767px)" srcset=".github/cover-phone.webp"><img src=".github/cover.webp" width="100%" alt="You close at six. It does not. A pink reception bell and two WhatsApp messages: Free on Saturday? Booked, Saturday 10:00."></picture></a></p>
 
 <h1 align="center">The open-source AI receptionist for WhatsApp</h1>
 
 <p align="center">
-  It answers your customers, books their appointments and calls you when a person is needed.<br>
+  It answers your customers, books their appointments and tells you when a person is needed.<br>
   For clinics, salons, studios, and everybody else who works by appointment.
 </p>
 
@@ -232,7 +225,7 @@ One app and one database, in **TypeScript** from the page to the webhook. The da
 
 | You run | They write | It does |
 | --- | --- | --- |
-| A dental practice or a clinic | "My crown came off, can you see me today?" | Offers the next free visit, or calls you if it sounds urgent |
+| A dental practice or a clinic | "My crown came off, can you see me today?" | Offers the next free visit, or alerts you if it sounds urgent |
 | A salon or a barber | "How much is a color, and is Friday free?" | Answers with your price list and three times |
 | A studio, for physio, pilates or tattoos | "Can I move tomorrow to next week?" | Finds the appointment and moves it |
 | A garage | "Do you do tires? Are you open now?" | Answers from your services, hours and notes |
