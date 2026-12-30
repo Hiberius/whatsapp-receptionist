@@ -1,4 +1,4 @@
-<p><a href="#see-it-work"><picture><source media="(max-width: 767px)" srcset=".github/cover-phone.webp"><img src=".github/cover.webp" width="100%" alt="You close at six. It does not. A pink reception bell and two WhatsApp messages: Free on Saturday? Booked, Saturday 10:00."></picture></a></p>
+<p><a href="#see-it-work"><picture><source media="(prefers-reduced-motion: reduce) and (max-width: 767px)" srcset=".github/cover-still-phone.webp"><source media="(prefers-reduced-motion: reduce)" srcset=".github/cover-still.webp"><source media="(max-width: 767px)" srcset=".github/cover-phone.webp"><img src=".github/cover.webp" width="100%" alt="You close at six. It does not. A pink reception bell and two WhatsApp messages: Free on Saturday? Booked, Saturday 10:00."></picture></a></p>
 
 <h1 align="center">The open-source AI receptionist for WhatsApp</h1>
 
